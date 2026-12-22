@@ -7,6 +7,11 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 from .crypto import EncryptedJSONField
+from .planes_cuotas import (
+    obtener_definicion_plan_basico,
+    obtener_estado_descargas,
+    obtener_suscripcion_efectiva,
+)
 from .models import (
     Plan, Suscripcion, ContadorDescargas, 
     PlantillaMaestra, DocumentoUsuario, 
@@ -28,9 +33,14 @@ Usuario = get_user_model()
 serializers.ModelSerializer.serializer_field_mapping[EncryptedJSONField] = serializers.JSONField
 
 class PlanSerializer(serializers.ModelSerializer):
+    esta_disponible_contratacion = serializers.SerializerMethodField()
+
     class Meta:
         model = Plan
         fields = '__all__'
+
+    def get_esta_disponible_contratacion(self, obj):
+        return obj.esta_disponible_contratacion()
 
 
 class UsuarioSerializer(serializers.ModelSerializer):
@@ -72,33 +82,35 @@ class UsuarioSerializer(serializers.ModelSerializer):
         return bool(ultimo.otorgado) if ultimo else False
 
     def get_suscripcion_activa(self, obj):
-        owner = obj.cuenta_padre if obj.cuenta_padre else obj
-        sub = owner.suscripciones.filter(estado=Suscripcion.ESTADO_ACTIVA).first()
+        sub = obtener_suscripcion_efectiva(obj)
         if sub:
+            plan = sub.plan
             return {
                 "id": sub.id,
-                "plan_id": sub.plan.id,
-                "plan_nombre": sub.plan.nombre,
-                "plan_codigo": sub.plan.codigo,
-                "precio": float(sub.plan.precio),
-                "edicion_nube": sub.plan.edicion_nube,
-                "marca_agua": sub.plan.marca_agua,
-                "marca_blanca": sub.plan.marca_blanca,
-                "limite_semanal": sub.plan.limite_semanal,
-                "asientos": sub.plan.asientos,
-                "acceso_servicios": getattr(sub.plan, 'acceso_servicios', False) or (float(sub.plan.precio) > 0),
+                "plan_id": plan.id,
+                "plan_nombre": plan.nombre,
+                "plan_codigo": plan.codigo,
+                "descripcion_corta": plan.descripcion_corta,
+                "precio": float(plan.precio),
+                "periodo_descargas": plan.periodo_descargas,
+                "edicion_nube": plan.edicion_nube,
+                "marca_agua": plan.marca_agua,
+                "marca_blanca": plan.marca_blanca,
+                "limite_semanal": plan.limite_semanal,
+                "asientos": plan.asientos,
+                "modo_sst": plan.modo_sst,
+                "es_plan_fundador": plan.es_plan_fundador,
+                "disponible_hasta": plan.disponible_hasta,
+                "contratable_ahora": plan.contratable_ahora,
+                "acceso_servicios": bool(plan.acceso_servicios),
+                "limites": plan.limites or {},
                 "fecha_inicio": sub.fecha_inicio,
                 "fecha_vencimiento": sub.fecha_vencimiento,
             }
         return None
 
     def get_contador_descargas(self, obj):
-        owner = obj.cuenta_padre if obj.cuenta_padre else obj
-        contador, _ = ContadorDescargas.objects.get_or_create(usuario=owner)
-        return {
-            "descargas_semanales": contador.descargas_semanales,
-            "fecha_ultima_descarga": contador.fecha_ultima_descarga
-        }
+        return obtener_estado_descargas(obj)
 
 
 class ConsentimientoObligatorioMixin(serializers.Serializer):
@@ -199,20 +211,13 @@ class RegisterSerializer(serializers.ModelSerializer):
                 fecha_ultima_descarga=None
             )
             
-            # Si no es un usuario hijo/asiento, le asignamos la suscripción básica de forma automática
+            # Si no es un usuario hijo/asiento, le asignamos el Plan Gratis (10 descargas mensuales + Modo Vitrina)
             user_obj: Any = usuario
             if not user_obj.cuenta_padre:
+                def_basico = obtener_definicion_plan_basico()
                 plan_basico, _ = Plan.objects.get_or_create(
                     codigo='basico',
-                    defaults={
-                        'nombre': 'Plan Básico',
-                        'precio': 0.00,
-                        'edicion_nube': False,
-                        'marca_agua': True,
-                        'marca_blanca': False,
-                        'limite_semanal': 5, # Límite por defecto
-                        'asientos': 1
-                    }
+                    defaults={k: v for k, v in def_basico.items() if k != 'codigo'}
                 )
                 
                 Suscripcion.objects.create(

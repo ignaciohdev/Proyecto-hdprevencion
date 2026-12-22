@@ -69,10 +69,7 @@ export default function PanelServiciosPage() {
         const isPaid =
           userData.is_superuser ||
           userData.is_staff ||
-          (userData.suscripcion_activa &&
-            (userData.suscripcion_activa.acceso_servicios ||
-              userData.suscripcion_activa.precio > 0) &&
-            userData.suscripcion_activa.plan_codigo !== "basico");
+          Boolean(userData.suscripcion_activa?.acceso_servicios);
 
         // 2. Si el usuario cuenta con plan de pago, cargar los servicios
         if (isPaid) {

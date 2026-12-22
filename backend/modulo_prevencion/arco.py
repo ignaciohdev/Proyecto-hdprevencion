@@ -55,6 +55,7 @@ from .models import (
     Suscripcion,
     Trabajador,
     TrabajadorSubcontratado,
+    TransaccionPago,
     Usuario,
 )
 
@@ -89,6 +90,20 @@ MAPA_DATOS_PERSONALES: dict[str, dict[str, Any]] = {
         'es_sensible': False,
         'campos_rectificables': (),
         'columnas': ('id', 'usuario', 'plan', 'estado', 'fecha_inicio', 'fecha_vencimiento'),
+    },
+    'TransaccionPago': {
+        'modelo': TransaccionPago,
+        'tabla': 'modulo_prevencion_transaccionpago',
+        'categoria_titular': 'Usuario / Titular de Cuenta SaaS',
+        'causa_licitud': 'Art. 13 letra b) y c) Ley N° 21.719 (procesamiento contractual de cobro Zero-PAN y respaldo tributario Art. 17 Código Tributario)',
+        'plazo_conservacion': '6 años desde la fecha de transacción comercial (Art. 17 y 200 Código Tributario)',
+        'es_sensible': False,
+        'campos_rectificables': (),
+        'columnas': (
+            'id', 'uuid', 'usuario', 'plan', 'suscripcion_generada', 'pasarela',
+            'monto_clp', 'moneda', 'estado', 'referencia_externa', 'checkout_url',
+            'es_modo_prueba', 'detalle_estado', 'fecha_creacion', 'fecha_confirmacion',
+        ),
     },
     'ContadorDescargas': {
         'modelo': ContadorDescargas,
@@ -424,8 +439,10 @@ CATALOGO_SIN_PII: dict[str, dict[str, Any]] = {
     'Plan': {
         'causa_licitud': 'Catálogo comercial SaaS sin datos personales individuales',
         'columnas': (
-            'id', 'nombre', 'codigo', 'precio', 'edicion_nube', 'marca_agua',
-            'marca_blanca', 'limite_semanal', 'asientos', 'acceso_servicios',
+            'id', 'nombre', 'codigo', 'descripcion_corta', 'precio',
+            'periodo_descargas', 'limite_semanal', 'modo_sst', 'es_plan_fundador',
+            'disponible_hasta', 'contratable_ahora', 'edicion_nube', 'marca_agua',
+            'marca_blanca', 'asientos', 'acceso_servicios', 'limites',
         ),
     },
     'PlantillaMaestra': {
@@ -731,6 +748,19 @@ def _exportar_datos_cuenta(usuario: Usuario, identidad: dict[str, Any]) -> dict[
                 'fecha_vencimiento': _formatear_valor(s.fecha_vencimiento),
             }
             for s in Suscripcion.objects.filter(usuario=usuario).select_related('plan')
+        ],
+        'transacciones_pago': [
+            {
+                'uuid': str(tp.uuid),
+                'plan': tp.plan.nombre,
+                'pasarela': tp.pasarela,
+                'monto_clp': _formatear_valor(tp.monto_clp),
+                'moneda': tp.moneda,
+                'estado': tp.estado,
+                'fecha_creacion': _formatear_valor(tp.fecha_creacion),
+                'fecha_confirmacion': _formatear_valor(tp.fecha_confirmacion),
+            }
+            for tp in TransaccionPago.objects.filter(usuario=usuario).select_related('plan')
         ],
         'documentos_guardados': [
             {
@@ -1572,7 +1602,7 @@ def ejecutar_supresion_titular(
                 trab.apellidos = 'Anonimizado (ARCO)'
                 trab.correo = ''
                 trab.telefono = ''
-                trab.estado = Trabajador.ESTADO_INACTIVO
+                trab.estado = Trabajador.ESTADO_DESVINCULADO
                 trab.save(update_fields=['rut', 'nombres', 'apellidos', 'correo', 'telefono', 'estado'])
                 suprimidos['Trabajador'] = suprimidos.get('Trabajador', 0) + 1
             else:
@@ -1584,11 +1614,18 @@ def ejecutar_supresion_titular(
                 'causal_legal': MAPA_DATOS_PERSONALES['Trabajador']['causa_licitud'],
             })
 
-    # 5. Cuenta Usuario SaaS (respetando bloqueo tributario < 6 años si hay suscripciones vigentes/recientes)
+    # 5. Cuenta Usuario SaaS (respetando bloqueo tributario < 6 años si hay suscripciones o pagos vigentes/recientes)
     if usuario_objetivo is not None:
-        suscripciones_vigentes_tributarias = Suscripcion.objects.filter(usuario=usuario_objetivo).filter(
-            Q(estado=Suscripcion.ESTADO_ACTIVA) | Q(fecha_inicio__gte=corte_6_anos) | Q(fecha_vencimiento__gte=corte_6_anos)
-        ).exists()
+        suscripciones_vigentes_tributarias = (
+            Suscripcion.objects.filter(usuario=usuario_objetivo).filter(
+                Q(estado=Suscripcion.ESTADO_ACTIVA) | Q(fecha_inicio__gte=corte_6_anos) | Q(fecha_vencimiento__gte=corte_6_anos)
+            ).exists()
+            or TransaccionPago.objects.filter(
+                usuario=usuario_objetivo,
+                estado=TransaccionPago.ESTADO_APROBADA,
+                fecha_creacion__gte=corte_6_anos,
+            ).exists()
+        )
         if forzar_anonimizacion_sst or not suscripciones_vigentes_tributarias:
             suf = usuario_objetivo.uuid.hex[:10]
             usuario_objetivo.is_active = False

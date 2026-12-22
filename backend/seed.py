@@ -1,4 +1,5 @@
 import os
+import sys
 import django
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'core.settings')
@@ -8,81 +9,25 @@ from modulo_prevencion.models import (
     PlantillaMaestra, Servicio, Noticia, Plan, PlantillaInspeccion, TemaCapacitacion,
     Empresa, CentroTrabajo, Trabajador
 )
+from modulo_prevencion.planes_cuotas import asegurar_planes_oficiales
+from modulo_prevencion.seeder_requisitos import asegurar_requisitos_base
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.utils import timezone
 
 Usuario = get_user_model()
 
-def seed():
+def seed(solo_catalogo: bool = False):
     print("Iniciando sembrado de datos en la base de datos...")
 
-    # 1. Asegurar la existencia de los 4 Planes de Suscripción
-    planes_data = [
-        {
-            'codigo': 'basico',
-            'nombre': 'Plan Básico',
-            'precio': 0.00,
-            'edicion_nube': False,
-            'marca_agua': True,
-            'marca_blanca': False,
-            'limite_semanal': 5,
-            'asientos': 1,
-            'acceso_servicios': False
-        },
-        {
-            'codigo': 'profesional',
-            'nombre': 'Plan Profesional',
-            'precio': 14900.00,
-            'edicion_nube': True,
-            'marca_agua': False,
-            'marca_blanca': False,
-            'limite_semanal': 20,
-            'asientos': 1,
-            'acceso_servicios': True
-        },
-        {
-            'codigo': 'expert',
-            'nombre': 'Plan Expert',
-            'precio': 34900.00,
-            'edicion_nube': True,
-            'marca_agua': False,
-            'marca_blanca': False,
-            'limite_semanal': 50,
-            'asientos': 1,
-            'acceso_servicios': True
-        },
-        {
-            'codigo': 'consultora',
-            'nombre': 'Plan Consultora',
-            'precio': 79900.00,
-            'edicion_nube': True,
-            'marca_agua': False,
-            'marca_blanca': True,
-            'limite_semanal': 999999,
-            'asientos': 5,
-            'acceso_servicios': True
-        }
-    ]
+    # 1. Asegurar la existencia de la escalera oficial de 6 Planes de Suscripción
+    planes = asegurar_planes_oficiales()
+    for plan in planes:
+        print(f"Plan oficial sincronizado: '{plan.nombre}' ({plan.codigo} - ${int(plan.precio):,} CLP).")
 
-    for p_info in planes_data:
-        plan, created = Plan.objects.update_or_create(
-            codigo=p_info['codigo'],
-            defaults={
-                'nombre': p_info['nombre'],
-                'precio': p_info['precio'],
-                'edicion_nube': p_info['edicion_nube'],
-                'marca_agua': p_info['marca_agua'],
-                'marca_blanca': p_info['marca_blanca'],
-                'limite_semanal': p_info['limite_semanal'],
-                'asientos': p_info['asientos'],
-                'acceso_servicios': p_info['acceso_servicios']
-            }
-        )
-        if created:
-            print(f"Plan '{plan.nombre}' creado.")
-        else:
-            print(f"Plan '{plan.nombre}' actualizado.")
+    # 1.b Asegurar base de requisitos legales chilenos vigentes
+    asegurar_requisitos_base()
 
     # 2. Plantillas Maestras
     plantillas_data = [
@@ -307,95 +252,99 @@ def seed():
                 print(f"Tema de capacitación '{tc.titulo}' creado.")
             else:
                 print(f"Tema de capacitación '{tc.titulo}' actualizado.")
-        # 7. Empresa, Centro de Trabajo y Trabajadores (DAT-01 y DAT-02)
-        empresa_alerce, created = Empresa.objects.update_or_create(
-            rut="76.123.456-0",
-            prevencionista=admin_user,
-            defaults={
-                'razon_social': 'Constructora Alerce SpA',
-                'nombre_fantasia': 'Constructora Alerce',
-                'giro': 'Construcción de edificios completos y obras de ingeniería civil',
-                'mutualidad': 'ACHS',
-                'tasa_cotizacion_adicional': 1.70,
-                'activo': True
-            }
-        )
-        if created:
-            print(f"Empresa '{empresa_alerce.razon_social}' creada.")
-        else:
-            print(f"Empresa '{empresa_alerce.razon_social}' actualizada.")
-
-        centro_cordillera, created = CentroTrabajo.objects.update_or_create(
-            empresa=empresa_alerce,
-            nombre="Faena Edificio Cordillera",
-            defaults={
-                'direccion': 'Av. Las Condes 12345',
-                'comuna': 'Las Condes',
-                'region': 'Región Metropolitana',
-                'es_casa_matriz': False
-            }
-        )
-        if created:
-            print(f"Centro de Trabajo '{centro_cordillera.nombre}' creado.")
-        else:
-            print(f"Centro de Trabajo '{centro_cordillera.nombre}' actualizado.")
-
-        trabajadores_data = [
-            {
-                'rut': '12.345.678-5',
-                'nombres': 'Juan Carlos',
-                'apellidos': 'Pérez Soto',
-                'cargo': 'Operador Rigger',
-                'correo': 'jperez@alerce.cl',
-                'telefono': '+56 9 1122 3344',
-                'fecha_ingreso': timezone.now().date(),
-                'estado': 'ACTIVO'
-            },
-            {
-                'rut': '15.456.789-5',
-                'nombres': 'Pedro Ignacio',
-                'apellidos': 'Rojas González',
-                'cargo': 'Maestro Primera Enfierrador',
-                'correo': 'projas@alerce.cl',
-                'telefono': '+56 9 2233 4455',
-                'fecha_ingreso': timezone.now().date(),
-                'estado': 'ACTIVO'
-            },
-            {
-                'rut': '18.765.432-7',
-                'nombres': 'Camila Andrea',
-                'apellidos': 'Morales Silva',
-                'cargo': 'Jefa de Cuadrilla Terminaciones',
-                'correo': 'cmorales@alerce.cl',
-                'telefono': '+56 9 3344 5566',
-                'fecha_ingreso': timezone.now().date(),
-                'estado': 'ACTIVO'
-            }
-        ]
-
-        for t_info in trabajadores_data:
-            trabajador, created = Trabajador.objects.update_or_create(
-                empresa=empresa_alerce,
-                rut=t_info['rut'],
+        # 7. Empresa, Centro de Trabajo y Trabajadores demo (SOLO en desarrollo local, nunca en producción)
+        if not solo_catalogo and settings.DEBUG:
+            empresa_alerce, created = Empresa.objects.update_or_create(
+                rut="76.123.456-0",
+                prevencionista=admin_user,
                 defaults={
-                    'centro_trabajo': centro_cordillera,
-                    'nombres': t_info['nombres'],
-                    'apellidos': t_info['apellidos'],
-                    'cargo': t_info['cargo'],
-                    'correo': t_info['correo'],
-                    'telefono': t_info['telefono'],
-                    'fecha_ingreso': t_info['fecha_ingreso'],
-                    'estado': t_info['estado']
+                    'razon_social': 'Constructora Alerce SpA',
+                    'nombre_fantasia': 'Constructora Alerce',
+                    'giro': 'Construcción de edificios completos y obras de ingeniería civil',
+                    'mutualidad': 'ACHS',
+                    'tasa_cotizacion_adicional': 1.70,
+                    'activo': True
                 }
             )
             if created:
-                print(f"Trabajador '{trabajador.nombre_completo}' creado.")
+                print(f"Empresa '{empresa_alerce.razon_social}' creada.")
             else:
-                print(f"Trabajador '{trabajador.nombre_completo}' actualizado.")
+                print(f"Empresa '{empresa_alerce.razon_social}' actualizada.")
+
+            centro_cordillera, created = CentroTrabajo.objects.update_or_create(
+                empresa=empresa_alerce,
+                nombre="Faena Edificio Cordillera",
+                defaults={
+                    'direccion': 'Av. Las Condes 12345',
+                    'comuna': 'Las Condes',
+                    'region': 'Región Metropolitana',
+                    'es_casa_matriz': False
+                }
+            )
+            if created:
+                print(f"Centro de Trabajo '{centro_cordillera.nombre}' creado.")
+            else:
+                print(f"Centro de Trabajo '{centro_cordillera.nombre}' actualizado.")
+
+            trabajadores_data = [
+                {
+                    'rut': '12.345.678-5',
+                    'nombres': 'Juan Carlos',
+                    'apellidos': 'Pérez Soto',
+                    'cargo': 'Operador Rigger',
+                    'correo': 'jperez@alerce.cl',
+                    'telefono': '+56 9 1122 3344',
+                    'fecha_ingreso': timezone.now().date(),
+                    'estado': 'ACTIVO'
+                },
+                {
+                    'rut': '15.456.789-5',
+                    'nombres': 'Pedro Ignacio',
+                    'apellidos': 'Rojas González',
+                    'cargo': 'Maestro Primera Enfierrador',
+                    'correo': 'projas@alerce.cl',
+                    'telefono': '+56 9 2233 4455',
+                    'fecha_ingreso': timezone.now().date(),
+                    'estado': 'ACTIVO'
+                },
+                {
+                    'rut': '18.765.432-7',
+                    'nombres': 'Camila Andrea',
+                    'apellidos': 'Morales Silva',
+                    'cargo': 'Jefa de Cuadrilla Terminaciones',
+                    'correo': 'cmorales@alerce.cl',
+                    'telefono': '+56 9 3344 5566',
+                    'fecha_ingreso': timezone.now().date(),
+                    'estado': 'ACTIVO'
+                }
+            ]
+
+            for t_info in trabajadores_data:
+                trabajador, created = Trabajador.objects.update_or_create(
+                    empresa=empresa_alerce,
+                    rut=t_info['rut'],
+                    defaults={
+                        'centro_trabajo': centro_cordillera,
+                        'nombres': t_info['nombres'],
+                        'apellidos': t_info['apellidos'],
+                        'cargo': t_info['cargo'],
+                        'correo': t_info['correo'],
+                        'telefono': t_info['telefono'],
+                        'fecha_ingreso': t_info['fecha_ingreso'],
+                        'estado': t_info['estado']
+                    }
+                )
+                if created:
+                    print(f"Trabajador '{trabajador.nombre_completo}' creado.")
+                else:
+                    print(f"Trabajador '{trabajador.nombre_completo}' actualizado.")
+        else:
+            print("Modo catálogo productivo: se omitió la creación de empresas y trabajadores demo ficticios.")
     else:
         print("No se encontró ningún usuario en el sistema para asociar los temas de capacitación por defecto.")
 
     print("Sembrado finalizado con éxito.")
 
 if __name__ == '__main__':
-    seed()
+    modo_solo_catalogo = '--solo-catalogo' in sys.argv or not settings.DEBUG
+    seed(solo_catalogo=modo_solo_catalogo)

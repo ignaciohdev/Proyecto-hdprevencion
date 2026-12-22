@@ -38,6 +38,7 @@ from .models import (
 METODOS_MUTANTES = {'POST', 'PUT', 'PATCH', 'DELETE'}
 PREFIJOS_EXENTOS = (
     '/api/privacidad/',
+    '/api/pagos/webhook/',
     '/api/auth/login/',
     '/api/auth/mfa/verify/',
     '/api/auth/token/refresh/',

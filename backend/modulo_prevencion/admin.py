@@ -15,7 +15,7 @@ from django.utils.safestring import mark_safe
 from .auditoria import registrar_evento_seguridad
 from .mfa import verificar_segundo_factor_usuario
 from .models import (
-    Plan, Usuario, Suscripcion, ContadorDescargas, 
+    Plan, Usuario, Suscripcion, TransaccionPago, ContadorDescargas, 
     PlantillaMaestra, DocumentoUsuario, 
     Noticia, MensajeContacto, Servicio,
     TemaCapacitacion, RegistroCapacitacion,
@@ -76,29 +76,68 @@ class UsuarioCustomAdmin(UserAdmin):
 @admin.register(Plan)
 class PlanAdmin(admin.ModelAdmin):
     """
-    Gestión del catálogo de planes de suscripción y sus límites.
+    Gestión del catálogo de planes de suscripción, periodicidad y matriz de cuotas.
     """
     list_display = (
-        'nombre', 
-        'precio_display', 
-        'limite_semanal', 
-        'asientos', 
-        'edicion_nube', 
-        'marca_agua', 
-        'marca_blanca'
+        'nombre',
+        'codigo',
+        'precio_display',
+        'cupo_descargas_display',
+        'modo_sst',
+        'asientos',
+        'contratable_ahora',
+        'es_plan_fundador',
+        'marca_blanca',
     )
     list_filter = (
-        'edicion_nube', 
-        'marca_agua', 
-        'marca_blanca'
+        'modo_sst',
+        'periodo_descargas',
+        'contratable_ahora',
+        'es_plan_fundador',
+        'edicion_nube',
+        'marca_agua',
+        'marca_blanca',
     )
     search_fields = ('nombre', 'codigo')
     prepopulated_fields = {'codigo': ('nombre',)}
-    ordering = ('precio',)
+    ordering = ('precio', 'id')
 
     @admin.display(description="Precio", ordering="precio")
     def precio_display(self, obj):
-        return f"${int(obj.precio):,} CLP"
+        return "Gratis" if float(obj.precio) == 0 else f"${int(obj.precio):,} CLP"
+
+    @admin.display(description="Descargas")
+    def cupo_descargas_display(self, obj):
+        if obj.limite_semanal >= 999999:
+            return "Ilimitadas"
+        suf = "mes" if obj.periodo_descargas == Plan.PERIODO_MENSUAL else "sem"
+        return f"{obj.limite_semanal} / {suf}"
+
+
+@admin.register(TransaccionPago)
+class TransaccionPagoAdmin(admin.ModelAdmin):
+    """
+    Registro auditable de órdenes de pago Mercado Pago y AstroPay.
+    """
+    list_display = (
+        'uuid',
+        'usuario',
+        'plan',
+        'pasarela',
+        'monto_display',
+        'estado',
+        'es_modo_prueba',
+        'fecha_creacion',
+        'fecha_confirmacion',
+    )
+    list_filter = ('pasarela', 'estado', 'es_modo_prueba', 'plan')
+    search_fields = ('uuid', 'usuario__username', 'usuario__email', 'referencia_externa')
+    readonly_fields = ('uuid', 'fecha_creacion', 'fecha_confirmacion')
+    ordering = ('-fecha_creacion',)
+
+    @admin.display(description="Monto", ordering="monto_clp")
+    def monto_display(self, obj):
+        return f"${int(obj.monto_clp):,} {obj.moneda}"
 
 
 @admin.register(Suscripcion)

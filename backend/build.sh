@@ -12,5 +12,5 @@ python manage.py collectstatic --no-input
 # Aplicar migraciones en la base de datos de producción
 python manage.py migrate
 
-# Sembrar datos base iniciales (Planes, Plantillas y Servicios)
-python seed.py
+# Sembrar catálogos base iniciales (6 Planes, Requisitos Legales y Servicios) sin datos demo ficticios
+python seed.py --solo-catalogo

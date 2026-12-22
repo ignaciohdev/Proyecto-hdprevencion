@@ -28,10 +28,7 @@ export default function DashboardLayout({
   const isPaidPlan =
     user?.is_superuser ||
     user?.is_staff ||
-    (user?.suscripcion_activa &&
-      (user.suscripcion_activa.acceso_servicios ||
-        user.suscripcion_activa.precio > 0) &&
-      user.suscripcion_activa.plan_codigo !== "basico");
+    Boolean(user?.suscripcion_activa?.acceso_servicios);
 
   // Función auxiliar para determinar si un enlace está activo
   const isActive = (href: string) => {

@@ -4950,6 +4950,278 @@ class Bloque4ReanalisisCierreBrechasTestCase(APITestCase):
         self.assertTrue(any("DECRYPT_INVALID_TOKEN" in line for line in cm.output))
 
 
+class PlanesCuotasYPasarelasTestCase(APITestCase):
+    """
+    Valida la Fase 1 comercial y de seguridad:
+    1. Escalera oficial de 6 planes (Gratis, Fundador, Profesional, Expert, Corporativo 4 asientos, Enterprise 8 asientos).
+    2. Modo Vitrina Bloqueada en Plan Gratis vs topes cuantitativos y bloqueo de fotos en Plan Fundador vs Ilimitado en Enterprise.
+    3. Periodicidad mensual (10/mes) en Gratis vs semanal en planes pagos y expiración automática a 30 días.
+    4. Bloqueo 402 en `cambiar-plan` gratuito y activación vía Webhooks HMAC-SHA256 de Mercado Pago y AstroPay.
+    5. Anonimización forzada ARCO de trabajador sin AttributeError (`ESTADO_DESVINCULADO`).
+    """
+
+    def setUp(self):
+        from .planes_cuotas import asegurar_planes_oficiales
+        asegurar_planes_oficiales(preservar_fechas_fundador=False)
+        self.user = Usuario.objects.create_user(
+            username="prev_fase1",
+            email="fase1@hdprevencion.cl",
+            password="SecurePassword123!@#",
+        )
+        self.plan_gratis = Plan.objects.get(codigo='basico')
+        self.plan_fundador = Plan.objects.get(codigo='fundador')
+        self.plan_corp = Plan.objects.get(codigo='corporativo')
+        self.plan_enterprise = Plan.objects.get(codigo='enterprise')
+
+        Suscripcion.objects.create(
+            usuario=self.user,
+            plan=self.plan_gratis,
+            estado=Suscripcion.ESTADO_ACTIVA,
+            fecha_inicio=timezone.now(),
+        )
+        login_res = self.client.post(reverse('token_obtain_pair'), {
+            'username': 'prev_fase1',
+            'password': 'SecurePassword123!@#',
+        })
+        self.auth = {'HTTP_AUTHORIZATION': f"Bearer {login_res.data['access']}"}
+
+    def test_seis_planes_oficiales_y_bloqueo_402_upgrade_gratuito(self):
+        self.assertEqual(Plan.objects.count(), 6)
+        self.assertEqual(self.plan_gratis.periodo_descargas, Plan.PERIODO_MENSUAL)
+        self.assertEqual(self.plan_gratis.limite_semanal, 10)
+        self.assertEqual(self.plan_fundador.limite_semanal, 100)
+        self.assertEqual(self.plan_corp.asientos, 4)
+        self.assertEqual(self.plan_enterprise.asientos, 8)
+
+        # Un usuario normal NO puede activar gratis un plan pagado por cambiar-plan
+        res = self.client.post(
+            '/api/usuarios/cambiar-plan/',
+            {'plan_codigo': 'fundador'},
+            format='json',
+            **self.auth,
+        )
+        self.assertEqual(res.status_code, 402)
+        self.assertEqual(res.data.get('code'), 'PAYMENT_REQUIRED')
+
+    def test_modo_vitrina_gratis_y_cuotas_demo_fundador(self):
+        # 1. En Plan Gratis (Modo Vitrina) puede leer (GET), pero no crear empresas (POST -> 403)
+        res_get = self.client.get('/api/empresas/', **self.auth)
+        self.assertEqual(res_get.status_code, 200)
+
+        res_post_vitrina = self.client.post(
+            '/api/empresas/',
+            {
+                'razon_social': 'Empresa Vitrina SpA',
+                'rut': '76.123.456-0',
+                'giro': 'Construcción',
+                'mutualidad': 'ACHS',
+            },
+            format='json',
+            **self.auth,
+        )
+        self.assertEqual(res_post_vitrina.status_code, 403)
+        self.assertEqual(res_post_vitrina.data.get('code'), 'MODO_VITRINA_BLOQUEADO')
+
+        # 2. Activar Plan Fundador ($10.000): permite hasta 3 empresas y bloquea fotos en hallazgos
+        Suscripcion.objects.filter(usuario=self.user).update(estado=Suscripcion.ESTADO_CANCELADA)
+        Suscripcion.objects.create(
+            usuario=self.user,
+            plan=self.plan_fundador,
+            estado=Suscripcion.ESTADO_ACTIVA,
+            fecha_inicio=timezone.now(),
+            fecha_vencimiento=timezone.now() + timezone.timedelta(days=30),
+        )
+
+        ruts_validos = ['76.123.456-0', '76.543.210-3', '12.345.678-5', '15.456.789-5']
+        for idx in range(3):
+            r = self.client.post(
+                '/api/empresas/',
+                {
+                    'razon_social': f'Empresa Fundador {idx}',
+                    'rut': ruts_validos[idx],
+                    'giro': 'Minería',
+                    'mutualidad': 'ACHS',
+                },
+                format='json',
+                **self.auth,
+            )
+            self.assertEqual(r.status_code, 201)
+
+        # La 4ta empresa supera el tope max_empresas=3 del Plan Fundador
+        r_exceso = self.client.post(
+            '/api/empresas/',
+            {
+                'razon_social': 'Empresa Excedida 4',
+                'rut': ruts_validos[3],
+                'giro': 'Minería',
+                'mutualidad': 'ACHS',
+            },
+            format='json',
+            **self.auth,
+        )
+        self.assertEqual(r_exceso.status_code, 403)
+        self.assertEqual(r_exceso.data.get('code'), 'PLAN_QUOTA_EXCEEDED')
+
+        # Hallazgo SIN foto funciona en Fundador; hallazgo CON foto se bloquea (max_fotos_hallazgos_mes=0)
+        r_sin_foto = self.client.post(
+            '/api/reportes-riesgo/',
+            {'descripcion': 'Cable suelto', 'lugar': 'Bodega', 'tipo': 'CONDICION'},
+            format='json',
+            **self.auth,
+        )
+        self.assertEqual(r_sin_foto.status_code, 201)
+
+        r_con_foto = self.client.post(
+            '/api/reportes-riesgo/',
+            {
+                'descripcion': 'Andamio sin baranda',
+                'lugar': 'Torre B',
+                'tipo': 'CONDICION',
+                'foto_evidencia': 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+            },
+            format='json',
+            **self.auth,
+        )
+        self.assertEqual(r_con_foto.status_code, 403)
+        self.assertEqual(r_con_foto.data.get('recurso'), 'max_fotos_hallazgos_mes')
+
+    def test_webhooks_hmac_mercadopago_y_astropay_e_idempotencia_asientos(self):
+        import hashlib
+        import hmac
+        import json
+        from unittest.mock import patch
+        from django.test import override_settings
+        from .models import TransaccionPago
+
+        # 1. Webhook Mercado Pago con validación x-signature HMAC-SHA256
+        tx_mp = TransaccionPago.objects.create(
+            usuario=self.user,
+            plan=self.plan_fundador,
+            pasarela=TransaccionPago.PASARELA_MERCADOPAGO,
+            monto_clp=self.plan_fundador.precio,
+        )
+        mp_secret = "mp-webhook-test-secret-2026"
+        payment_id = "99887766"
+        req_id = "req-abc-123"
+        ts = "1735000000"
+        manifest = f"id:{payment_id};request-id:{req_id};ts:{ts};"
+        sig_mp = hmac.new(mp_secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
+
+        with override_settings(MP_WEBHOOK_SECRET=mp_secret, MP_ACCESS_TOKEN="APP_USR-fake"):
+            # Firma inválida -> 401
+            bad_res = self.client.post(
+                f"/api/pagos/webhook/mercadopago/?data.id={payment_id}&type=payment",
+                {'type': 'payment', 'data': {'id': payment_id}},
+                format='json',
+                HTTP_X_SIGNATURE=f"ts={ts},v1=0000invalida",
+                HTTP_X_REQUEST_ID=req_id,
+            )
+            self.assertEqual(bad_res.status_code, 401)
+
+            # Firma válida + pago aprobado -> activa Plan Fundador por 30 días
+            with patch('modulo_prevencion.pagos.consultar_pago_mercadopago') as mock_mp:
+                mock_mp.return_value = {
+                    'id': payment_id,
+                    'status': 'approved',
+                    'currency_id': 'CLP',
+                    'transaction_amount': 10000,
+                    'external_reference': str(tx_mp.uuid),
+                }
+                ok_res = self.client.post(
+                    f"/api/pagos/webhook/mercadopago/?data.id={payment_id}&type=payment",
+                    {'type': 'payment', 'data': {'id': payment_id}},
+                    format='json',
+                    HTTP_X_SIGNATURE=f"ts={ts},v1={sig_mp}",
+                    HTTP_X_REQUEST_ID=req_id,
+                )
+                self.assertEqual(ok_res.status_code, 200)
+
+        tx_mp.refresh_from_db()
+        self.assertEqual(tx_mp.estado, TransaccionPago.ESTADO_APROBADA)
+        sub_activa = Suscripcion.objects.get(usuario=self.user, estado=Suscripcion.ESTADO_ACTIVA)
+        self.assertEqual(sub_activa.plan.codigo, 'fundador')
+        self.assertIsNotNone(sub_activa.fecha_vencimiento)
+
+        # 2. Webhook AstroPay activando Plan Enterprise (8 asientos -> hasta 7 cuentas hijas)
+        tx_ap = TransaccionPago.objects.create(
+            usuario=self.user,
+            plan=self.plan_enterprise,
+            pasarela=TransaccionPago.PASARELA_ASTROPAY,
+            monto_clp=self.plan_enterprise.precio,
+        )
+        ap_secret = "astropay-secret-hmac-2026"
+        payload_ap = json.dumps({
+            "merchant_deposit_id": str(tx_ap.uuid),
+            "deposit_external_id": "AP-DEP-555",
+            "status": "APPROVED",
+            "amount": 149990,
+            "currency": "CLP",
+        }).encode('utf-8')
+        sig_ap = hmac.new(ap_secret.encode(), payload_ap, hashlib.sha256).hexdigest()
+
+        with override_settings(ASTROPAY_SECRET_KEY=ap_secret):
+            res_ap = self.client.generic(
+                'POST',
+                '/api/pagos/webhook/astropay/',
+                payload_ap,
+                content_type='application/json',
+                HTTP_SIGNATURE=sig_ap,
+            )
+            self.assertEqual(res_ap.status_code, 200)
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.tipo_usuario, Usuario.TIPO_CORPORATIVO)
+
+        # Permite crear hasta 7 asientos hijos (8 asientos totales con el titular)
+        for i in range(7):
+            Usuario.objects.create_user(
+                username=f"asiento_ent_{i}",
+                email=f"asiento_{i}@enterprise.cl",
+                password="SecurePassword123!@#",
+                cuenta_padre=self.user,
+            )
+        with self.assertRaises(Exception):
+            Usuario.objects.create_user(
+                username="asiento_ent_exceso",
+                email="exceso@enterprise.cl",
+                password="SecurePassword123!@#",
+                cuenta_padre=self.user,
+            )
+
+    def test_anonimizacion_arco_trabajador_usa_estado_desvinculado(self):
+        from .arco import ejecutar_supresion_titular
+
+        emp = Empresa.objects.create(
+            prevencionista=self.user,
+            razon_social="Empresa ARCO Fix SpA",
+            rut="76.123.456-0",
+            giro="Servicios",
+            mutualidad="ACHS",
+        )
+        trab = Trabajador.objects.create(
+            empresa=emp,
+            rut="12.345.678-5",
+            nombres="Carlos",
+            apellidos="Prueba",
+            cargo="Técnico",
+            correo="carlos.arco.fix@empresa.cl",
+        )
+        staff_admin = Usuario.objects.create_superuser(
+            username="admin_arco_fix",
+            email="admin.arco@hdprevencion.cl",
+            password="SecurePassword123!@#",
+        )
+        res = ejecutar_supresion_titular(
+            rut="12.345.678-5",
+            usuario_actor=staff_admin,
+            forzar_anonimizacion_sst=True,
+        )
+        trab.refresh_from_db()
+        self.assertEqual(trab.estado, Trabajador.ESTADO_DESVINCULADO)
+        self.assertEqual(res['suprimidos'].get('Trabajador'), 1)
+
+
+
 
 
 

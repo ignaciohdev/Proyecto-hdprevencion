@@ -11,8 +11,25 @@ from .crypto import EncryptedJSONField, EncryptedTextField, calcular_rut_hmac
 
 class Plan(models.Model):
     """
-    Modelo que define los distintos planes de suscripción de la plataforma.
+    Modelo que define los distintos planes de suscripción de la plataforma,
+    su periodicidad de descargas, modo de acceso al software SST y matriz de cuotas.
     """
+    PERIODO_SEMANAL = 'SEMANAL'
+    PERIODO_MENSUAL = 'MENSUAL'
+    PERIODO_DESCARGAS_CHOICES = [
+        (PERIODO_SEMANAL, 'Semanal'),
+        (PERIODO_MENSUAL, 'Mensual'),
+    ]
+
+    MODO_VITRINA = 'VITRINA'
+    MODO_DEMO_FUNDADOR = 'DEMO_FUNDADOR'
+    MODO_OPERATIVO = 'OPERATIVO'
+    MODO_SST_CHOICES = [
+        (MODO_VITRINA, 'Vitrina Bloqueada (Solo Visualización)'),
+        (MODO_DEMO_FUNDADOR, 'Modo Demo Beta + Feedback Fundador'),
+        (MODO_OPERATIVO, 'Operativo Completo según Cuotas'),
+    ]
+
     nombre = models.CharField(
         max_length=50, 
         unique=True, 
@@ -22,12 +39,49 @@ class Plan(models.Model):
         max_length=50, 
         unique=True, 
         verbose_name="Código del Plan",
-        help_text="Identificador único legible en código (ej. basico, profesional, expert, consultora)."
+        help_text="Identificador único legible en código (ej. basico, fundador, profesional, expert, corporativo, enterprise)."
+    )
+    descripcion_corta = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        verbose_name="Descripción Comercial Corta"
     )
     precio = models.DecimalField(
         max_digits=10, 
         decimal_places=2, 
         verbose_name="Precio (CLP)"
+    )
+    periodo_descargas = models.CharField(
+        max_length=15,
+        choices=PERIODO_DESCARGAS_CHOICES,
+        default=PERIODO_SEMANAL,
+        verbose_name="Periodicidad del Cupo de Descargas"
+    )
+    limite_semanal = models.PositiveIntegerField(
+        verbose_name="Cupo de Descargas por Período",
+        help_text="Cantidad de descargas permitidas por semana o mes según 'periodo_descargas' (>=999999 para ilimitadas)."
+    )
+    modo_sst = models.CharField(
+        max_length=20,
+        choices=MODO_SST_CHOICES,
+        default=MODO_OPERATIVO,
+        verbose_name="Modo de Acceso al Software SST"
+    )
+    es_plan_fundador = models.BooleanField(
+        default=False,
+        verbose_name="Es Plan Fundador (Oferta Lanzamiento)"
+    )
+    disponible_hasta = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Disponible para Contratar Hasta",
+        help_text="Ventana límite de contratación (ej. 90 días para el Plan Fundador)."
+    )
+    contratable_ahora = models.BooleanField(
+        default=True,
+        verbose_name="Habilitado para Contratar Ahora",
+        help_text="Si es False, se muestra en la vitrina de precios como 'Próximamente'."
     )
     edicion_nube = models.BooleanField(
         default=False, 
@@ -35,28 +89,38 @@ class Plan(models.Model):
     )
     marca_agua = models.BooleanField(
         default=True, 
-        verbose_name="Tiene Marca de Agua"
+        verbose_name="Tiene Marca de Agua / Sello Demo"
     )
     marca_blanca = models.BooleanField(
         default=False, 
         verbose_name="Marca Blanca"
     )
-    limite_semanal = models.PositiveIntegerField(
-        verbose_name="Límite Semanal de Descargas"
-    )
     asientos = models.PositiveIntegerField(
         default=1, 
-        verbose_name="Número de Asientos/Usuarios"
+        verbose_name="Número Total de Asientos/Usuarios"
     )
     acceso_servicios = models.BooleanField(
         default=False,
         verbose_name="Acceso a Asesorías y Servicios Exclusivos"
     )
+    limites = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name="Matriz de Límites por Funcionalidad",
+        help_text="Topes cuantitativos por módulo (-1 significa ilimitado)."
+    )
 
     class Meta:
         verbose_name = "Plan de Suscripción"
         verbose_name_plural = "Planes de Suscripción"
-        ordering = ['precio']
+        ordering = ['precio', 'id']
+
+    def esta_disponible_contratacion(self) -> bool:
+        if not self.contratable_ahora:
+            return False
+        if self.disponible_hasta and timezone.now() > self.disponible_hasta:
+            return False
+        return True
 
     def __str__(self) -> str:
         precio_val = int(float(str(self.precio)))
@@ -177,11 +241,16 @@ class Usuario(AbstractUser):
                     {"cuenta_padre": "La cuenta padre seleccionada no puede ser una cuenta hija de otro usuario."}
                 )
             
-            # 3. Validar límite máximo de 4 cuentas hijas (5 asientos en total con el padre)
+            # 3. Validar límite máximo de cuentas hijas según asientos del plan activo del titular
+            sub_activa = self.cuenta_padre.suscripciones.filter(estado='ACTIVA').select_related('plan').first()
+            if sub_activa and sub_activa.plan and sub_activa.plan.asientos > 1:
+                max_hijos = sub_activa.plan.asientos - 1
+            else:
+                max_hijos = 4  # Fallback por defecto (5 asientos totales) cuando no hay suscripción explícita
             hijos_actuales = self.cuenta_padre.cuentas_hijas.exclude(pk=self.pk).count()
-            if hijos_actuales >= 4:
+            if hijos_actuales >= max_hijos:
                 raise ValidationError(
-                    {"cuenta_padre": "La cuenta padre seleccionada ya ha alcanzado el límite máximo de 4 asientos asociados (cuentas hijas)."}
+                    {"cuenta_padre": f"La cuenta padre seleccionada ya ha alcanzado el límite máximo de {max_hijos} asientos asociados permitido por su plan."}
                 )
 
             # 4. Validar que el padre sea del tipo corporativo
@@ -246,6 +315,124 @@ class Suscripcion(models.Model):
 
     def __str__(self) -> str:
         return f"{self.usuario.username} - {self.plan.nombre} ({self.estado})"
+
+
+class TransaccionPago(models.Model):
+    """
+    Registro auditable de órdenes de pago y confirmaciones de pasarelas externas
+    (Mercado Pago Chile y AstroPay) sin almacenar datos de tarjetas (Zero-PAN).
+    """
+    PASARELA_MERCADOPAGO = 'MERCADOPAGO'
+    PASARELA_ASTROPAY = 'ASTROPAY'
+    PASARELA_CHOICES = [
+        (PASARELA_MERCADOPAGO, 'Mercado Pago Chile'),
+        (PASARELA_ASTROPAY, 'AstroPay'),
+    ]
+
+    ESTADO_PENDIENTE = 'PENDIENTE'
+    ESTADO_APROBADA = 'APROBADA'
+    ESTADO_RECHAZADA = 'RECHAZADA'
+    ESTADO_EXPIRADA = 'EXPIRADA'
+    ESTADO_CHOICES = [
+        (ESTADO_PENDIENTE, 'Pendiente de Pago'),
+        (ESTADO_APROBADA, 'Aprobada y Activada'),
+        (ESTADO_RECHAZADA, 'Rechazada / Fallida'),
+        (ESTADO_EXPIRADA, 'Expirada'),
+    ]
+
+    uuid = models.UUIDField(
+        default=uuid.uuid4,
+        unique=True,
+        editable=False,
+        db_index=True,
+        verbose_name="UUID Orden de Pago"
+    )
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='transacciones_pago',
+        verbose_name="Usuario Comprador"
+    )
+    plan = models.ForeignKey(
+        Plan,
+        on_delete=models.PROTECT,
+        related_name='transacciones_pago',
+        verbose_name="Plan Contratado"
+    )
+    suscripcion_generada = models.ForeignKey(
+        Suscripcion,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='transacciones_origen',
+        verbose_name="Suscripción Activada"
+    )
+    pasarela = models.CharField(
+        max_length=20,
+        choices=PASARELA_CHOICES,
+        verbose_name="Pasarela de Pago"
+    )
+    monto_clp = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        verbose_name="Monto Cobrado (CLP)"
+    )
+    moneda = models.CharField(
+        max_length=10,
+        default='CLP',
+        verbose_name="Moneda"
+    )
+    estado = models.CharField(
+        max_length=20,
+        choices=ESTADO_CHOICES,
+        default=ESTADO_PENDIENTE,
+        db_index=True,
+        verbose_name="Estado del Pago"
+    )
+    referencia_externa = models.CharField(
+        max_length=150,
+        blank=True,
+        default='',
+        db_index=True,
+        verbose_name="ID Externo Pasarela"
+    )
+    checkout_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        verbose_name="URL de Checkout"
+    )
+    es_modo_prueba = models.BooleanField(
+        default=False,
+        verbose_name="Transacción de Prueba / Sandbox"
+    )
+    detalle_estado = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        verbose_name="Detalle de Estado / Respuesta"
+    )
+    fecha_creacion = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name="Fecha de Creación"
+    )
+    fecha_confirmacion = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Fecha de Confirmación"
+    )
+
+    class Meta:
+        verbose_name = "Transacción de Pago"
+        verbose_name_plural = "Transacciones de Pago"
+        ordering = ['-fecha_creacion']
+        indexes = [
+            models.Index(fields=['pasarela', 'estado']),
+            models.Index(fields=['usuario', 'estado']),
+        ]
+
+    def __str__(self) -> str:
+        return f"[{self.pasarela}] {self.usuario.username} -> {self.plan.nombre} (${int(self.monto_clp):,} CLP - {self.estado})"
 
 
 class ContadorDescargas(models.Model):

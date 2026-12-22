@@ -39,6 +39,19 @@ FIELD_ENCRYPTION_OLD_KEYS = [
 # Clave dedicada para blind index HMAC-SHA256 (data-pseudonym / sec-rest)
 BLIND_INDEX_KEY = os.environ.get('BLIND_INDEX_KEY', '').strip() or None
 
+# URLs base y Credenciales de Pasarelas de Pago (Mercado Pago Chile + AstroPay)
+FRONTEND_URL = os.environ.get('FRONTEND_URL', '').strip()
+BACKEND_PUBLIC_URL = os.environ.get('BACKEND_PUBLIC_URL', '').strip()
+
+MP_ACCESS_TOKEN = os.environ.get('MP_ACCESS_TOKEN', '').strip()
+MP_PUBLIC_KEY = os.environ.get('MP_PUBLIC_KEY', '').strip()
+MP_WEBHOOK_SECRET = os.environ.get('MP_WEBHOOK_SECRET', '').strip()
+
+ASTROPAY_ENABLED = os.environ.get('ASTROPAY_ENABLED', 'True').lower() in ('true', '1', 'yes')
+ASTROPAY_ENV = os.environ.get('ASTROPAY_ENV', 'sandbox').strip().lower()
+ASTROPAY_API_KEY = os.environ.get('ASTROPAY_API_KEY', '').strip()
+ASTROPAY_SECRET_KEY = os.environ.get('ASTROPAY_SECRET_KEY', '').strip()
+
 # SECURITY WARNING: don't run with debug turned on in production!
 # Seguridad Ley 21.719 (M-4): Por defecto DEBUG es False salvo declaración explícita en desarrollo.
 DEBUG = os.environ.get('DJANGO_DEBUG', 'False').lower() in ('true', '1') and 'RENDER' not in os.environ

@@ -58,6 +58,13 @@ from .serializers import (
     SolicitudDerechoARCOSerializer, SolicitudDerechoARCOStatusSerializer
 )
 from .seeder_requisitos import asegurar_requisitos_base
+from .planes_cuotas import (
+    asegurar_planes_oficiales,
+    obtener_estado_descargas,
+    obtener_suscripcion_efectiva,
+    validar_y_registrar_descarga_plan,
+    verificar_cuota_sst,
+)
 from .mfa import (
     generar_secreto_totp,
     generar_uri_totp,
@@ -524,6 +531,11 @@ class PlanViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = PlanSerializer
     permission_classes = [permissions.AllowAny]
 
+    def get_queryset(self):
+        if not Plan.objects.exists():
+            asegurar_planes_oficiales()
+        return Plan.objects.all().order_by('precio', 'id')
+
 
 class PlantillaMaestraViewSet(viewsets.ModelViewSet):
     queryset = PlantillaMaestra.objects.all()
@@ -712,57 +724,36 @@ class DocumentoUsuarioViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         usuario: Any = self.request.user
-        
-        # Rotación automática: Si el usuario ya tiene 5 o más copias, eliminamos la más antigua
-        documentos_existentes = DocumentoUsuario.objects.filter(usuario=usuario)
-        count = documentos_existentes.count()
-        if count >= 5:
-            # Obtener los más antiguos (ordenados de menor a mayor por fecha de último guardado)
-            # Borrar suficientes para quedar en 4 copias antes de guardar la nueva
-            docs_a_borrar = list(documentos_existentes.order_by('fecha_ultimo_guardado')[:(count - 4)])
-            for doc in docs_a_borrar:
-                doc.delete()
-
         owner: Any = usuario.cuenta_padre if usuario.cuenta_padre else usuario
-        sub = owner.suscripciones.filter(estado=Suscripcion.ESTADO_ACTIVA).first()
+        sub = obtener_suscripcion_efectiva(owner)
         if sub and not sub.plan.edicion_nube:
             raise ValidationError("Tu plan actual no permite la edición o creación de documentos en la nube. Por favor actualiza tu plan.")
+
+        limites_plan = (sub.plan.limites or {}) if sub and sub.plan else {}
+        max_copias = limites_plan.get('max_copias_nube', 5)
+        if max_copias == 0:
+            raise ValidationError("Tu plan actual no incluye copias editables guardadas en la nube. Actualiza al Plan Fundador o superior.")
+
+        if max_copias != -1 and int(max_copias) > 0:
+            documentos_existentes = DocumentoUsuario.objects.filter(usuario=usuario)
+            count = documentos_existentes.count()
+            if count >= int(max_copias):
+                docs_a_borrar = list(documentos_existentes.order_by('fecha_ultimo_guardado')[:(count - int(max_copias) + 1)])
+                for doc in docs_a_borrar:
+                    doc.delete()
+
         serializer.save(usuario=usuario)
 
     def perform_update(self, serializer):
         usuario: Any = self.request.user
         owner: Any = usuario.cuenta_padre if usuario.cuenta_padre else usuario
-        sub = owner.suscripciones.filter(estado=Suscripcion.ESTADO_ACTIVA).first()
+        sub = obtener_suscripcion_efectiva(owner)
         if sub and not sub.plan.edicion_nube:
             raise ValidationError("Tu plan actual no permite la edición o creación de documentos en la nube. Por favor actualiza tu plan.")
         serializer.save()
 
     def validar_y_registrar_descarga(self, usuario: Any):
-        if usuario.is_superuser or usuario.is_staff:
-            return None
-            
-        owner: Any = usuario.cuenta_padre if usuario.cuenta_padre else usuario
-        sub = owner.suscripciones.filter(estado=Suscripcion.ESTADO_ACTIVA).first()
-        if not sub:
-            return Response({"error": "No tienes una suscripción activa registrada."}, status=status.HTTP_403_FORBIDDEN)
-            
-        plan = sub.plan
-        contador, _ = ContadorDescargas.objects.get_or_create(usuario=owner)
-        
-        now = timezone.now()
-        if contador.fecha_ultima_descarga:
-            if now.isocalendar()[1] != contador.fecha_ultima_descarga.isocalendar()[1] or now.isocalendar()[0] != contador.fecha_ultima_descarga.isocalendar()[0]:
-                contador.descargas_semanales = 0
-                
-        if contador.descargas_semanales >= plan.limite_semanal:
-            return Response({
-                "error": f"Límite de descargas semanales alcanzado. Tu plan actual ({plan.nombre}) tiene un límite de {plan.limite_semanal} descargas semanales."
-            }, status=status.HTTP_403_FORBIDDEN)
-            
-        contador.descargas_semanales += 1
-        contador.fecha_ultima_descarga = now
-        contador.save()
-        return None
+        return validar_y_registrar_descarga_plan(usuario)
 
     @action(detail=True, methods=['get'], url_path='descargar-excel')
     def descargar_excel(self, request, pk=None):
@@ -962,12 +953,14 @@ class DocumentoUsuarioViewSet(viewsets.ModelViewSet):
         mes = str(datos.get('mes', '')).strip() or "___"
         anio = str(datos.get('anio', '')).strip() or "______"
         
+        from xml.sax.saxutils import escape as xml_escape
+
         replacements = {
-            "{{EMPRESA}}": empresa,
-            "{{REPRESENTANTE_LEGAL}}": rep_legal,
-            "{{DIA}}": dia,
-            "{{MES}}": mes,
-            "{{ANIO}}": anio
+            "{{EMPRESA}}": xml_escape(empresa),
+            "{{REPRESENTANTE_LEGAL}}": xml_escape(rep_legal),
+            "{{DIA}}": xml_escape(dia),
+            "{{MES}}": xml_escape(mes),
+            "{{ANIO}}": xml_escape(anio)
         }
         
         import zipfile
@@ -1056,8 +1049,8 @@ class AccesoServiciosPermission(permissions.BasePermission):
         if user.is_staff or user.is_superuser:
             return True
         owner = user.cuenta_padre if user.cuenta_padre else user
-        sub = owner.suscripciones.filter(estado=Suscripcion.ESTADO_ACTIVA).first()
-        if sub and (getattr(sub.plan, 'acceso_servicios', False) or float(sub.plan.precio) > 0):
+        sub = obtener_suscripcion_efectiva(owner)
+        if sub and bool(sub.plan.acceso_servicios):
             return True
         return False
 
@@ -1174,44 +1167,64 @@ class UsuarioViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'], url_path='cambiar-plan')
     def cambiar_plan(self, request):
         usuario: Any = self.request.user
+        if getattr(usuario, 'cuenta_padre_id', None):
+            return Response(
+                {"error": "Solo la cuenta titular puede modificar el plan de suscripción."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         plan_codigo = request.data.get('plan_codigo')
-        
         if not plan_codigo:
             return Response({"error": "Debe especificar el plan_codigo."}, status=status.HTTP_400_BAD_REQUEST)
-            
+
         try:
             plan = Plan.objects.get(codigo=plan_codigo)
         except Plan.DoesNotExist:
             return Response({"error": "El plan especificado no existe."}, status=status.HTTP_404_NOT_FOUND)
-            
+
+        # Bloqueo comercial estricto: ningún usuario no-superadmin puede activar planes pagos sin pasarela
+        if float(plan.precio) > 0 and not usuario.is_superuser:
+            return Response(
+                {
+                    "error": (
+                        f"El {plan.nombre} requiere pago confirmado mediante Mercado Pago o AstroPay. "
+                        "Selecciona tu método de pago en la pantalla de Planes."
+                    ),
+                    "code": "PAYMENT_REQUIRED",
+                    "requires_checkout": True,
+                    "plan_codigo": plan.codigo,
+                },
+                status=status.HTTP_402_PAYMENT_REQUIRED,
+            )
+
+        ahora = timezone.now()
+        vencimiento = (ahora + timezone.timedelta(days=30)) if float(plan.precio) > 0 else None
+
         with transaction.atomic():
-            # Desactivar suscripciones activas previas
             Suscripcion.objects.filter(usuario=usuario, estado=Suscripcion.ESTADO_ACTIVA).update(
                 estado=Suscripcion.ESTADO_CANCELADA,
-                fecha_vencimiento=timezone.now()
+                fecha_vencimiento=ahora
             )
-            
-            # Crear la nueva suscripción activa
+
             Suscripcion.objects.create(
                 usuario=usuario,
                 plan=plan,
                 estado=Suscripcion.ESTADO_ACTIVA,
-                fecha_inicio=timezone.now()
+                fecha_inicio=ahora,
+                fecha_vencimiento=vencimiento,
             )
-            
-            # Cambiar a corporativo si tiene más de 1 asiento (Plan Consultora)
+
             if plan.asientos > 1:
                 usuario.tipo_usuario = Usuario.TIPO_CORPORATIVO
             else:
                 usuario.tipo_usuario = Usuario.TIPO_INDIVIDUAL
-                # Desvincular cuentas hijas
                 usuario.cuentas_hijas.all().update(cuenta_padre=None)
-                
+
             usuario.save()
-            
+
         serializer = self.get_serializer(usuario)
         return Response({
-            "message": f"Suscripción al plan {plan.nombre} activada con éxito.",
+            "message": f"Suscripción al {plan.nombre} actualizada con éxito.",
             "user": serializer.data
         })
 
@@ -1432,6 +1445,8 @@ class ReporteRiesgoViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        tiene_foto = bool((serializer.validated_data.get('foto_evidencia') or '').strip())
+        verificar_cuota_sst(self.request.user, 'hallazgo', tiene_foto=tiene_foto)
         user: Any = self.request.user
         serializer.save(usuario=user)
 
@@ -1468,6 +1483,7 @@ class InspeccionViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'inspeccion')
         user: Any = self.request.user
         req: Any = self.request
         respuestas = req.data.get('respuestas', [])
@@ -1509,6 +1525,7 @@ class InvestigacionAccidenteViewSet(AuditedRetrieveMixin, viewsets.ModelViewSet)
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'accidente')
         user: Any = self.request.user
         instance = serializer.save(usuario=user)
         registrar_evento_seguridad(
@@ -1818,6 +1835,7 @@ class RegistroCapacitacionViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'charla_qr')
         user: Any = self.request.user
         serializer.save(usuario=user)
 
@@ -1905,6 +1923,8 @@ class RegistroCapacitacionViewSet(viewsets.ModelViewSet):
         if any(a.get('rut', '').replace('.', '').replace('-', '').strip().upper() == rut_limpio for a in capacitacion.asistentes):
             return Response({"error": "Este RUT ya se encuentra registrado en esta capacitación."}, status=status.HTTP_400_BAD_REQUEST)
 
+        verificar_cuota_sst(capacitacion.usuario, 'firma_charla', registro_cap=capacitacion)
+
         if not isinstance(capacitacion.asistentes, list):
             capacitacion.asistentes = []
 
@@ -1972,18 +1992,12 @@ class DashboardStatsView(APIView):
         trayecto_accidentes = accidentes_qs.filter(tipo_evento='TRAYECTO').count()
         incidente_accidentes = accidentes_qs.filter(tipo_evento='INCIDENTE').count()
 
-        # 4. Descargas y límites
-        sub = owner.suscripciones.filter(estado=Suscripcion.ESTADO_ACTIVA).first()
-        limite_semanal = sub.plan.limite_semanal if sub else 5
-        
-        contador, _ = ContadorDescargas.objects.get_or_create(usuario=owner)
-        descargas_semanales = contador.descargas_semanales
-        
-        # Validar reinicio de descargas si cambió de semana en isocalendar
+        # 4. Descargas y límites según periodicidad del plan (mensual en Gratis vs semanal en planes pagos)
         now = timezone.now()
-        if contador.fecha_ultima_descarga:
-            if now.isocalendar()[1] != contador.fecha_ultima_descarga.isocalendar()[1] or now.isocalendar()[0] != contador.fecha_ultima_descarga.isocalendar()[0]:
-                descargas_semanales = 0
+        sub = obtener_suscripcion_efectiva(owner)
+        estado_desc = obtener_estado_descargas(owner)
+        limite_semanal = estado_desc['limite_periodo']
+        descargas_semanales = estado_desc['descargas_utilizadas']
 
         # Últimos accidentes reportados (últimos 5)
         historial_accidentes = []
@@ -2319,6 +2333,9 @@ class ReporteRiesgoPublicoCreateView(generics.CreateAPIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        tiene_foto_pub = bool((serializer.validated_data.get('foto_evidencia') or '').strip())
+        verificar_cuota_sst(prevencionista, 'hallazgo', tiene_foto=tiene_foto_pub)
+
         save_kwargs = {
             'usuario': prevencionista,
             'tipo': ReporteRiesgo.TIPO_CONDICION,
@@ -2455,6 +2472,8 @@ class SugerenciaConsultaPublicaCreateView(generics.CreateAPIView):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
+            verificar_cuota_sst(prevencionista, 'denuncia_karin', empresa=empresa)
+
             serializer = DenunciaLeyKarinPublicaCreateSerializer(
                 data=data,
                 context={'empresa': empresa, 'usuarios_grupo': usuarios_grupo},
@@ -2507,6 +2526,7 @@ class SugerenciaConsultaPublicaCreateView(generics.CreateAPIView):
         if not empresa:
             empresa = Empresa.objects.filter(prevencionista__in=usuarios_grupo, activo=True).first()
         if empresa:
+            verificar_cuota_sst(prevencionista, 'sugerencia_buzon')
             tipo_sug = data.get('tipo', SugerenciaLaboral.TIPO_MEJORA_PROCESO)
             if tipo_sug == 'SUGERENCIA':
                 tipo_sug = SugerenciaLaboral.TIPO_MEJORA_PROCESO
@@ -2683,6 +2703,7 @@ class ContratistaViewSet(viewsets.ModelViewSet):
             serializer.validated_data,
             empresa_field='empresa_principal',
         )
+        verificar_cuota_sst(self.request.user, 'contratista')
         serializer.save(usuario=self.request.user)
 
     def perform_update(self, serializer):
@@ -2777,6 +2798,8 @@ class DocumentoContratistaViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        tiene_pdf = bool(serializer.validated_data.get('archivo'))
+        verificar_cuota_sst(self.request.user, 'documento_contratista', tiene_pdf=tiene_pdf)
         serializer.save()
 
     def perform_update(self, serializer):
@@ -2803,6 +2826,7 @@ class TrabajadorSubcontratadoViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'trabajador_subcontratado')
         serializer.save()
 
     def perform_update(self, serializer):
@@ -2876,6 +2900,7 @@ class EmpresaViewSet(viewsets.ModelViewSet):
         return Empresa.objects.filter(prevencionista__in=usuarios_grupo)
 
     def perform_create(self, serializer):
+        verificar_cuota_sst(self.request.user, 'empresa')
         serializer.save(prevencionista=self.request.user)
 
     def destroy(self, request, *args, **kwargs):
@@ -2916,6 +2941,7 @@ class CentroTrabajoViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'centro_trabajo', empresa=serializer.validated_data.get('empresa'))
         serializer.save()
 
     def perform_update(self, serializer):
@@ -2957,6 +2983,7 @@ class TrabajadorViewSet(AuditedRetrieveMixin, viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'trabajador', empresa=serializer.validated_data.get('empresa'))
         instance = serializer.save()
         registrar_evento_seguridad(
             self.request,
@@ -3076,6 +3103,7 @@ class DenunciaLeyKarinViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'denuncia_karin', empresa=serializer.validated_data.get('empresa'))
         serializer.save()
 
     def perform_update(self, serializer):
@@ -3197,6 +3225,7 @@ class SugerenciaLaboralViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'sugerencia_buzon')
         serializer.save()
 
     def perform_update(self, serializer):
@@ -3246,6 +3275,7 @@ class ComiteParitarioViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'comite_cphs')
         serializer.save()
 
     def perform_update(self, serializer):
@@ -3368,6 +3398,7 @@ class MiembroCPHSViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'miembro_cphs')
         comite = serializer.validated_data.get('comite')
 
         # Si se asigna cargo Presidente o Secretario, actualizar al anterior a VOCAL si existiese
@@ -3448,6 +3479,7 @@ class ActaSesionCPHSViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'acta_cphs')
         comite = serializer.validated_data.get('comite')
 
         # Art. 40 D.S. N° 44: Quórum legal obligatorio
@@ -3560,6 +3592,8 @@ class EntregaEPPViewSet(AuditedRetrieveMixin, viewsets.ModelViewSet):
         centro_trabajo = serializer.validated_data.get('centro_trabajo')
         if centro_trabajo and centro_trabajo.empresa != empresa:
             raise ValidationError({"centro_trabajo": "El centro de trabajo no pertenece a la empresa indicada."})
+
+        verificar_cuota_sst(self.request.user, 'entrega_epp')
 
         ip = get_client_ip(self.request)
         instance = serializer.save(
@@ -3720,6 +3754,7 @@ class MatrizLegalViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'matriz_legal', empresa=serializer.validated_data.get('empresa'))
         serializer.save(prevencionista=self.request.user)
 
     def perform_update(self, serializer):
@@ -3743,6 +3778,8 @@ class MatrizLegalViewSet(viewsets.ModelViewSet):
             Empresa.objects.filter(prevencionista__in=usuarios_grupo),
             pk=empresa_id
         )
+
+        verificar_cuota_sst(user, 'matriz_legal', empresa=empresa)
 
         centro_trabajo_id = request.data.get('centro_trabajo_id')
         centro_trabajo = None
@@ -3890,6 +3927,7 @@ class ItemMatrizLegalViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'item_matriz_legal')
         serializer.save()
 
     def perform_update(self, serializer):
@@ -3926,6 +3964,7 @@ class MatrizRiesgoMiperViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'matriz_miper', empresa=serializer.validated_data.get('empresa'))
         serializer.save(prevencionista=self.request.user)
 
     def perform_update(self, serializer):
@@ -4028,6 +4067,7 @@ class ItemMatrizRiesgoViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         validar_integridad_tenant(self.request.user, serializer.validated_data)
+        verificar_cuota_sst(self.request.user, 'item_miper', matriz=serializer.validated_data.get('matriz'))
         serializer.save()
 
     def perform_update(self, serializer):

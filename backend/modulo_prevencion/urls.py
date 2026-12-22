@@ -23,6 +23,14 @@ from .views import (
     RectificacionDatosView, SupresionAnonimizacionView, OposicionTratamientoView,
     EjecutarSolicitudARCOView,
 )
+from .pagos import (
+    AstroPayWebhookView,
+    CrearCheckoutPagoView,
+    EstadoTransaccionPagoView,
+    MercadoPagoWebhookView,
+    PasarelasPagoInfoView,
+    SimularConfirmacionPagoDevView,
+)
 
 router = DefaultRouter()
 router.register(r'plantillas-maestras', PlantillaMaestraViewSet, basename='plantillamaestra')
@@ -71,6 +79,14 @@ urlpatterns = [
     
     # Endpoint de estadísticas del dashboard
     path('dashboard/stats/', DashboardStatsView.as_view(), name='dashboard_stats'),
+
+    # Pasarelas de Pago Duales (Mercado Pago Chile + AstroPay) y Webhooks firmados HMAC
+    path('pagos/pasarelas/', PasarelasPagoInfoView.as_view(), name='pagos_pasarelas_info'),
+    path('pagos/crear-checkout/', CrearCheckoutPagoView.as_view(), name='pagos_crear_checkout'),
+    path('pagos/transaccion/<uuid:tx_uuid>/', EstadoTransaccionPagoView.as_view(), name='pagos_estado_transaccion'),
+    path('pagos/simular-confirmacion/', SimularConfirmacionPagoDevView.as_view(), name='pagos_simular_confirmacion_dev'),
+    path('pagos/webhook/mercadopago/', MercadoPagoWebhookView.as_view(), name='pagos_webhook_mercadopago'),
+    path('pagos/webhook/astropay/', AstroPayWebhookView.as_view(), name='pagos_webhook_astropay'),
 
     # Endpoint meteorológico de radiación UV y estrés térmico (D.S. 594 Art. 109 / Enmienda ISO 2024)
     path('clima/radiacion-uv/', ClimaUvView.as_view(), name='clima_radiacion_uv'),

@@ -21,12 +21,34 @@ export interface UserProfile {
   mfa_backup_codes_remaining?: number;
   suscripcion_activa?: {
     id: number;
+    plan_id?: number;
     plan_nombre: string;
     plan_codigo: string;
+    descripcion_corta?: string;
     precio: number;
+    periodo_descargas?: "SEMANAL" | "MENSUAL";
+    limite_semanal?: number;
+    asientos?: number;
+    modo_sst?: "VITRINA" | "DEMO_FUNDADOR" | "OPERATIVO";
+    es_plan_fundador?: boolean;
+    disponible_hasta?: string | null;
+    contratable_ahora?: boolean;
+    edicion_nube?: boolean;
+    marca_agua?: boolean;
+    marca_blanca?: boolean;
     acceso_servicios: boolean;
-    estado: string;
+    limites?: Record<string, number>;
+    fecha_inicio?: string;
+    fecha_vencimiento?: string | null;
   } | null;
+  contador_descargas?: {
+    descargas_semanales: number;
+    descargas_utilizadas?: number;
+    limite_periodo?: number;
+    periodo?: "SEMANAL" | "MENSUAL";
+    ilimitado?: boolean;
+    fecha_ultima_descarga?: string | null;
+  };
   [key: string]: any;
 }
 
