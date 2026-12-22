@@ -447,7 +447,11 @@ CATALOGO_SIN_PII: dict[str, dict[str, Any]] = {
     },
     'PlantillaMaestra': {
         'causa_licitud': 'Catálogo maestro de plantillas documentales SST sin datos personales',
-        'columnas': ('id', 'nombre', 'tipo_archivo', 'archivo_fuente', 'fecha_ultima_actualizacion'),
+        'columnas': (
+            'id', 'nombre', 'tipo_archivo', 'rubro', 'categoria',
+            'codigo_referencia', 'archivo_fuente', 'url_remota',
+            'tamano_bytes', 'descargas_totales', 'fecha_ultima_actualizacion',
+        ),
     },
     'Noticia': {
         'causa_licitud': 'Contenido editorial público informativo (autor interno staff)',

@@ -464,14 +464,14 @@ Este plan unifica **todas las reparaciones técnicas detectadas en el reescaneo*
   - Endpoints `crear-checkout`, `estado-transaccion`, `webhook/mercadopago` y `webhook/astropay` (con modo simulador seguro habilitado solo cuando `DJANGO_DEBUG=True` y aún no estén puestas las llaves reales).
   - Bloquear upgrade gratuito en `cambiar-plan` y renovar [`PlanesView.tsx`](file:///c:/Users/Ignacio/Documents/Proyectos/Proyecto-hdprevencion/frontend/src/app/components/PlanesView.tsx) con destaque de **Oferta Plan Fundador (3 meses)**, comparativa clara de los 6 planes y modal de elección entre Mercado Pago y AstroPay.
 
-### FASE 2: Biblioteca Escalable para +5.000 Documentos y Descarga Directa (`/documentos`)
-- [ ] **2.1. Endpoint y Botón de Descarga Directa Original (`GET /api/plantillas-maestras/{id}/descargar/`):**
+### FASE 2: Biblioteca Escalable para +5.000 Documentos y Descarga Directa (`/documentos`) — ✅ COMPLETADA
+- [x] **2.1. Endpoint y Botón de Descarga Directa Original (`GET /api/plantillas-maestras/{id}/descargar/`):**
   - Ocultar la URL directa de `archivo_fuente` en el serializer público para que nadie descargue sin control, validar/descontar 1 cupo (mensual en Gratis o semanal en planes pagos) y entregar el archivo `.docx`, `.xlsx` o `.pdf` original en 1 clic desde cada tarjeta de [`documentos/page.tsx`](file:///c:/Users/Ignacio/Documents/Proyectos/Proyecto-hdprevencion/frontend/src/app/(public)/documentos/page.tsx).
-- [ ] **2.2. Paginación y Búsqueda en Servidor + Catálogo Público Abierto:**
-  - Guardar `rubro` y `categoria` indexados en `PlantillaMaestra` y habilitar paginación/filtrado en Django (`PageNumberPagination` + filtros por texto, rubro, tipo y formato) para manejar **+5.000 documentos** con carga instantánea.
+- [x] **2.2. Paginación y Búsqueda en Servidor + Catálogo Público Abierto:**
+  - Guardar `rubro` y `categoria` indexados en `PlantillaMaestra` y habilitar paginación/filtrado en Django (filtros SQL por texto, rubro, categoría, formato y orden) para manejar **+5.000 documentos** con carga instantánea.
   - Quitar la redirección forzada a `/ingreso` al abrir `/documentos` para que cualquier visitante explore los +5.000 títulos y se registre al querer descargar, eliminando además el fallback simulado `?mock=true` y escapando caracteres XML (`&`, `<`, `>`) en `descargar_docx`.
-- [ ] **2.3. Importador Masivo de los +5.000 Documentos (`python manage.py importar_documentos <carpeta>`):**
-  - Comando CLI para recorrer recursivamente las carpetas de documentos del equipo, inferir formato/rubro/categoría e indexarlos masivamente sin subirlos uno por uno (preparado para servir desde disco local o desde **Cloudflare R2 gratuito de 10 GB**).
+- [x] **2.3. Importador Masivo de los +5.000 Documentos (`python manage.py importar_documentos <carpeta>`):**
+  - Comando CLI ([`importar_documentos.py`](file:///c:/Users/Ignacio/Documents/Proyectos/Proyecto-hdprevencion/backend/modulo_prevencion/management/commands/importar_documentos.py)) para recorrer recursivamente las carpetas de documentos del equipo, inferir formato/rubro/categoría e indexarlos masivamente sin subirlos uno por uno (preparado para servir desde disco local o desde **Cloudflare R2 gratuito de 10 GB**).
 
 ### FASE 3: Onboarding Maestro (`/panel/empresas`), Vitrina Gratis, Demo + Feedback Fundador y Portal de Asientos
 - [ ] **3.1. Crear Módulo Maestro `/panel/empresas` (Empresas, Faenas y Trabajadores):**

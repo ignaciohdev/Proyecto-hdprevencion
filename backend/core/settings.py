@@ -318,9 +318,25 @@ CORS_ALLOWED_ORIGIN_REGEXES = []
 if DEBUG or ALLOW_VERCEL_PREVIEW_CORS:
     CORS_ALLOWED_ORIGIN_REGEXES.append(r"^https:\/\/[a-z0-9-]+\.vercel\.app$")
 
+from urllib.parse import urlsplit
+
+
+def _normalize_origin(raw: str) -> str:
+    val = (raw or '').strip().rstrip('/')
+    if not val:
+        return ''
+    if not val.startswith(('http://', 'https://')):
+        is_local_origin = val.startswith(('localhost', '127.0.0.1'))
+        val = f"{'http' if is_local_origin else 'https'}://{val}"
+    parsed = urlsplit(val)
+    if parsed.scheme and parsed.netloc:
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return ''
+
+
 frontend_url = os.environ.get('FRONTEND_URL', '')
 for raw_origin in frontend_url.split(','):
-    clean_frontend = raw_origin.strip().rstrip('/')
+    clean_frontend = _normalize_origin(raw_origin)
     if clean_frontend and clean_frontend not in CORS_ALLOWED_ORIGINS:
         CORS_ALLOWED_ORIGINS.append(clean_frontend)
 
@@ -335,12 +351,12 @@ if DEBUG or ALLOW_VERCEL_PREVIEW_CORS:
 
 render_external_url = os.environ.get('RENDER_EXTERNAL_URL')
 if render_external_url:
-    clean_render = render_external_url.rstrip('/')
-    if clean_render not in CSRF_TRUSTED_ORIGINS:
+    clean_render = _normalize_origin(render_external_url)
+    if clean_render and clean_render not in CSRF_TRUSTED_ORIGINS:
         CSRF_TRUSTED_ORIGINS.append(clean_render)
 
 for raw_origin in frontend_url.split(','):
-    clean_frontend = raw_origin.strip().rstrip('/')
+    clean_frontend = _normalize_origin(raw_origin)
     if clean_frontend and clean_frontend not in CSRF_TRUSTED_ORIGINS:
         CSRF_TRUSTED_ORIGINS.append(clean_frontend)
 

@@ -89,7 +89,7 @@ export default function Home() {
                   <svg className="w-5 h-5 text-orange-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
-                  <span>Explorar +370 Formatos y Matrices</span>
+                  <span>Explorar +5.000 Documentos y Matrices</span>
                 </Link>
               </>
             )}
@@ -371,7 +371,7 @@ export default function Home() {
               </div>
               <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-500">Módulo Investigación y DIAT</span>
-                <Link href={isLoggedIn ? "/panel/investigaciones" : "/registro"} className="text-xs font-bold text-red-600 dark:text-red-400 hover:underline flex items-center gap-1">
+                <Link href={isLoggedIn ? "/panel/accidentes" : "/registro"} className="text-xs font-bold text-red-600 dark:text-red-400 hover:underline flex items-center gap-1">
                   Explorar Protocolo <span>→</span>
                 </Link>
               </div>
@@ -432,7 +432,7 @@ export default function Home() {
                 Catálogo Profesional Descargable
               </span>
               <h2 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-white mb-4">
-                Biblioteca con más de <span className="text-orange-500">+370 Formatos,</span> Matrices IPER y Planes
+                Biblioteca con más de <span className="text-orange-500">+5.000 Documentos,</span> Matrices IPER y PTS
               </h2>
               <p className="text-base sm:text-lg text-slate-300 leading-relaxed mb-8">
                 Documentos 100% editables en Word (.docx) y Excel adaptados minuciosamente a la legislación chilena vigente para más de 42 sectores productivos.
@@ -649,7 +649,7 @@ export default function Home() {
               <ul className="space-y-2 text-xs">
                 <li><Link href={isLoggedIn ? "/panel/buzon-digital" : "/registro"} className="hover:text-orange-400 transition-colors">Canal Ley Karin 72h</Link></li>
                 <li><Link href={isLoggedIn ? "/panel/comite-paritario" : "/registro"} className="hover:text-orange-400 transition-colors">Comité Paritario (CPHS)</Link></li>
-                <li><Link href={isLoggedIn ? "/panel/investigaciones" : "/registro"} className="hover:text-orange-400 transition-colors">Investigación DIAT 24h</Link></li>
+                <li><Link href={isLoggedIn ? "/panel/accidentes" : "/registro"} className="hover:text-orange-400 transition-colors">Investigación DIAT 24h</Link></li>
                 <li><Link href={isLoggedIn ? "/panel/epp-riohs" : "/registro"} className="hover:text-orange-400 transition-colors">Entrega de EPP & RIOHS</Link></li>
               </ul>
             </div>
@@ -658,7 +658,7 @@ export default function Home() {
             <div>
               <h4 className="text-white text-xs font-bold uppercase tracking-wider mb-4">Recursos</h4>
               <ul className="space-y-2 text-xs">
-                <li><Link href="/documentos" className="hover:text-orange-400 transition-colors">Biblioteca de Formatos (+370)</Link></li>
+                <li><Link href="/documentos" className="hover:text-orange-400 transition-colors">Biblioteca Documental (+5.000)</Link></li>
                 <li><Link href="/capacitaciones" className="hover:text-orange-400 transition-colors">Capacitaciones y Charlas</Link></li>
                 <li><Link href="/planes" className="hover:text-orange-400 transition-colors">Planes y Precios</Link></li>
                 <li><Link href="/noticias" className="hover:text-orange-400 transition-colors">Actualizaciones Normativas</Link></li>

@@ -20,23 +20,38 @@ let sessionCheckPromise: Promise<SessionUserInfo | null> | null = null;
 
 // Helper para resolver la URL base del backend de forma dinámica
 export const getApiUrl = (path: string): string => {
-  const apiPath = path.startsWith('/') ? path : `/${path}`;
+  const apiPath = path.startsWith("/") ? path : `/${path}`;
 
-  // Si está definida la variable de entorno, la usamos directamente (producción en Vercel)
-  if (process.env.NEXT_PUBLIC_API_URL) {
-    const baseUrl = process.env.NEXT_PUBLIC_API_URL.endsWith('/')
-      ? process.env.NEXT_PUBLIC_API_URL.slice(0, -1)
-      : process.env.NEXT_PUBLIC_API_URL;
+  // Si está definida la variable de entorno, la normalizamos de forma segura (producción en Vercel)
+  const rawEnvUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (rawEnvUrl) {
+    let baseUrl = rawEnvUrl.replace(/\/+$/, "");
+    if (!/^https?:\/\//i.test(baseUrl)) {
+      const isLocalEnv =
+        baseUrl.startsWith("localhost") ||
+        baseUrl.startsWith("127.0.0.1") ||
+        baseUrl.startsWith("192.168.") ||
+        baseUrl.startsWith("10.");
+      baseUrl = `${isLocalEnv ? "http" : "https"}://${baseUrl}`;
+    }
+    // Evitar duplicación /api/api/... cuando NEXT_PUBLIC_API_URL incluye sufijo /api
+    if (baseUrl.endsWith("/api") && (apiPath === "/api" || apiPath.startsWith("/api/"))) {
+      baseUrl = baseUrl.slice(0, -4);
+    }
     return `${baseUrl}${apiPath}`;
   }
 
   if (typeof window !== "undefined") {
     // Si estamos en el navegador, usamos el hostname actual (ej: localhost o IP de red local)
     const hostname = window.location.hostname;
-    const isLocal = hostname === "localhost" || hostname === "127.0.0.1" || hostname.startsWith("192.168.") || hostname.startsWith("10.");
+    const isLocal =
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname.startsWith("192.168.") ||
+      hostname.startsWith("10.");
     if (!isLocal) {
       console.warn(
-        `[HD Prevención] ADVERTENCIA: NEXT_PUBLIC_API_URL no está configurada en el entorno de despliegue (Vercel). Las peticiones hacia ${apiPath} podrían fallar si el backend está en otro dominio (ej. Render).`
+        `[HD Prevención] ADVERTENCIA: NEXT_PUBLIC_API_URL no está configurada en el entorno de despliegue (Vercel). Configure NEXT_PUBLIC_API_URL apuntando a su backend HTTPS (ej. Render) para conectar ${apiPath}.`
       );
     }
     return `http://${hostname}:8000${apiPath}`;

@@ -19,8 +19,6 @@ function DocumentoEditorInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const docId = params.id as string;
-  const isMock = searchParams.get("mock") === "true";
-  const templateTypeParam = searchParams.get("plantilla") || "1";
   const autoPrint = searchParams.get("print") === "true";
 
   const [docName, setDocName] = useState("Cargando documento...");
@@ -60,51 +58,6 @@ function DocumentoEditorInner() {
   useEffect(() => {
     const fetchDocumento = async () => {
       setLoading(true);
-
-      if (isMock) {
-        const tid = parseInt(templateTypeParam);
-        setTemplateId(tid);
-        if (tid === 1) {
-          setDocName("Matriz IPER General (Edición)");
-          setFilasIPER([
-            { id: 1, actividad: "Trabajos en Altura", peligro: "Caída de distinto nivel", riesgo: "Fracturas o muerte", probabilidad: 3, severidad: 5, medidas_control: "Uso de arnés de seguridad de 3 puntas, línea de vida y andamio certificado." },
-            { id: 2, actividad: "Uso de Herramientas Eléctricas", peligro: "Contacto con energía eléctrica", riesgo: "Electrocución / quemaduras", probabilidad: 2, severidad: 4, medidas_control: "Revisión de cables y enchufes previo al uso, guantes dieléctricos y protector visual." }
-          ]);
-        } else if (tid === 2) {
-          setDocName("Protocolo TMERT Paso a Paso (Edición)");
-          setDatosTMERT({
-            empresa: "Constructora Alfa S.A.",
-            rut: "76.543.210-K",
-            direccion: "Av. Providencia 1234, Santiago",
-            repetitividad: "MEDIO",
-            fuerza: "BAJO",
-            postura: "MEDIO",
-            conclusiones: "Se recomienda realizar pausas activas de 5 minutos cada 1 hora de trabajo repetitivo.",
-          });
-        } else if (tid === 4) {
-          setDocName("Política de Seguridad y Salud en el Trabajo (Edición)");
-          setDatosPolitica({
-            empresa: "Constructora Alfa S.A.",
-            representante_legal: "Juan Pérez García",
-            dia: "28",
-            mes: "Mayo",
-            anio: "2026",
-          });
-        } else {
-          setDocName("Plan de Emergencia Pyme (Edición)");
-          setDatosPlan({
-            empresa: "Comercializadora Beta Ltda.",
-            rut: "88.888.888-8",
-            direccion: "Av. Las Condes 9900, Las Condes",
-            trabajadores: "15",
-            lider: "Juan Pérez",
-            extintores: "3 extintores PQS de 6kg vigentes",
-            punto_encuentro: "Estacionamiento principal exterior",
-          });
-        }
-        setLoading(false);
-        return;
-      }
 
       try {
         // Verificar si el plan del usuario permite la edición en la nube
@@ -160,13 +113,14 @@ function DocumentoEditorInner() {
         }
       } catch (err: any) {
         alert(err.message);
+        router.push("/documentos");
       } finally {
         setLoading(false);
       }
     };
 
     fetchDocumento();
-  }, [docId, isMock, templateTypeParam]);
+  }, [docId, router]);
 
   // Manejo de auto-print
   useEffect(() => {
@@ -225,10 +179,6 @@ function DocumentoEditorInner() {
       payloadData = datosPlan;
     }
 
-    if (isMock) {
-      return true;
-    }
-
     const res = await authFetch(getApiUrl(`/api/documentos-usuario/${docId}/`), {
       method: "PUT",
       headers: {
@@ -247,11 +197,6 @@ function DocumentoEditorInner() {
   const handleGuardar = async () => {
     setSaving(true);
     try {
-      if (isMock) {
-        alert("Flujo de desarrollo local: Cambios guardados correctamente en simulador.");
-        router.push("/documentos");
-        return;
-      }
       await guardarCambios();
       alert("¡Documento guardado con éxito!");
       router.push("/documentos");
@@ -267,11 +212,6 @@ function DocumentoEditorInner() {
     try {
       // Guardar cambios primero para que el documento descargado tenga la última información del formulario
       await guardarCambios();
-
-      if (isMock) {
-        alert("Flujo de desarrollo local: Descargando archivo simulado.");
-        return;
-      }
 
       const url = getApiUrl(`/api/documentos-usuario/${docId}/descargar-docx/`);
 

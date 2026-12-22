@@ -1,9 +1,9 @@
 import uuid
 from typing import Any
 from django.db import transaction
-from django.db.models import Sum, Count, Q
+from django.db.models import Sum, Count, Q, F
 from django.shortcuts import get_object_or_404
-from django.http import Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.utils import timezone
 from django.conf import settings
 from rest_framework import generics, permissions, status, viewsets, exceptions
@@ -532,21 +532,221 @@ class PlanViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):
-        if not Plan.objects.exists():
+        codigos_oficiales = {'basico', 'fundador', 'profesional', 'expert', 'corporativo', 'enterprise'}
+        existentes = set(Plan.objects.values_list('codigo', flat=True))
+        if not codigos_oficiales.issubset(existentes):
             asegurar_planes_oficiales()
         return Plan.objects.all().order_by('precio', 'id')
+
+
+class PlantillaMaestraPublicReadOrAdminPermission(permissions.BasePermission):
+    """
+    Permite explorar el catálogo y ver muestras protegidas sin login (`SAFE_METHODS`),
+    reservando la carga/edición/eliminación de plantillas maestras a administradores.
+    La descarga real del archivo requiere autenticación en `@action descargar`.
+    """
+    def has_permission(self, request, view):
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        user: Any = request.user
+        return bool(user and user.is_authenticated and (user.is_staff or user.is_superuser))
 
 
 class PlantillaMaestraViewSet(viewsets.ModelViewSet):
     queryset = PlantillaMaestra.objects.all()
     serializer_class = PlantillaMaestraSerializer
-    permission_classes = [IsAdminOrReadOnly]
+    permission_classes = [PlantillaMaestraPublicReadOrAdminPermission]
+
+    def _filtrar_catalogo(self, request):
+        qs = PlantillaMaestra.objects.all()
+
+        rubro = (request.query_params.get('rubro') or '').strip()
+        if rubro and rubro.lower() != 'todos':
+            qs = qs.filter(rubro__iexact=rubro)
+
+        categoria = (request.query_params.get('categoria') or request.query_params.get('tipo_doc') or '').strip()
+        if categoria and categoria.lower() != 'todos':
+            qs = qs.filter(categoria__iexact=categoria)
+
+        formato = (request.query_params.get('formato') or '').strip().upper()
+        if formato and formato != 'TODOS':
+            if 'XLS' in formato:
+                qs = qs.filter(tipo_archivo='XLSX')
+            elif 'DOC' in formato or 'WORD' in formato:
+                qs = qs.filter(tipo_archivo='DOCX')
+            elif 'PDF' in formato:
+                qs = qs.filter(tipo_archivo='PDF')
+
+        search = (request.query_params.get('search') or '').strip()
+        if search:
+            for term in search.split()[:6]:
+                qs = qs.filter(
+                    Q(nombre__icontains=term)
+                    | Q(rubro__icontains=term)
+                    | Q(categoria__icontains=term)
+                )
+
+        orden = (request.query_params.get('orden') or 'recientes').strip().lower()
+        if orden == 'populares':
+            qs = qs.order_by('-descargas_totales', '-fecha_ultima_actualizacion', '-id')
+        elif orden == 'az':
+            qs = qs.order_by('nombre', 'id')
+        else:
+            qs = qs.order_by('-fecha_ultima_actualizacion', '-id')
+
+        return qs
+
+    def list(self, request, *args, **kwargs):
+        usar_paginacion = (
+            request.query_params.get('paginado') in ('1', 'true', 'True')
+            or 'page' in request.query_params
+        )
+        qs_filtrado = self._filtrar_catalogo(request)
+
+        if not usar_paginacion:
+            serializer = self.get_serializer(qs_filtrado[:200], many=True)
+            return Response(serializer.data)
+
+        try:
+            page = max(1, int(request.query_params.get('page', 1)))
+        except (ValueError, TypeError):
+            page = 1
+        try:
+            page_size = min(48, max(6, int(request.query_params.get('page_size', 12))))
+        except (ValueError, TypeError):
+            page_size = 12
+
+        total_filtrado = qs_filtrado.count()
+        total_biblioteca = PlantillaMaestra.objects.count()
+        total_pages = max(1, (total_filtrado + page_size - 1) // page_size)
+        if page > total_pages:
+            page = total_pages
+
+        offset = (page - 1) * page_size
+        items_pagina = list(qs_filtrado[offset:offset + page_size])
+        serializer = self.get_serializer(items_pagina, many=True)
+
+        # Facetas rápidas en SQL (GROUP BY indexado, apto para +5.000 documentos)
+        base_all = PlantillaMaestra.objects.all()
+        rubros_counts = {"Todos": total_biblioteca}
+        for row in base_all.values('rubro').annotate(c=Count('id')):
+            clave = row['rubro'] or "Transversal / General"
+            rubros_counts[clave] = rubros_counts.get(clave, 0) + row['c']
+
+        categorias_counts = {"Todos": total_biblioteca}
+        for row in base_all.values('categoria').annotate(c=Count('id')):
+            clave = row['categoria'] or "Otros Formatos SST"
+            categorias_counts[clave] = categorias_counts.get(clave, 0) + row['c']
+
+        formatos_counts = {"Todos": total_biblioteca, "XLSX": 0, "DOCX": 0, "PDF": 0}
+        for row in base_all.values('tipo_archivo').annotate(c=Count('id')):
+            fmt = (row['tipo_archivo'] or '').upper()
+            if fmt in formatos_counts:
+                formatos_counts[fmt] += row['c']
+
+        return Response({
+            "count": total_filtrado,
+            "total_biblioteca": total_biblioteca,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "facetas": {
+                "rubros": rubros_counts,
+                "categorias": categorias_counts,
+                "formatos": formatos_counts,
+            },
+            "results": serializer.data,
+        })
+
+    @action(
+        detail=True,
+        methods=['get'],
+        url_path='descargar',
+        permission_classes=[permissions.IsAuthenticated],
+    )
+    def descargar(self, request, pk=None):
+        """
+        Descarga directa del archivo original (.xlsx, .docx, .pdf) descontando 1 cupo
+        mensual (Plan Gratis: 10/mes) o semanal (Planes Pagos: 100 a 500/sem o Ilimitado).
+        """
+        import os
+        import re
+        import urllib.request
+
+        plantilla = self.get_object()
+
+        # 1. Verificar disponibilidad física o remota ANTES de descontar cuota al usuario
+        file_path = None
+        if plantilla.archivo_fuente:
+            try:
+                candidate = plantilla.archivo_fuente.path
+                if os.path.exists(candidate):
+                    file_path = candidate
+            except Exception:
+                file_path = None
+
+        if not file_path and not plantilla.url_remota:
+            return Response(
+                {"error": "El archivo fuente de este documento aún no se encuentra cargado en el servidor."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # 2. Validar y descontar cupo de descargas según el plan activo
+        res_limit = validar_y_registrar_descarga_plan(request.user)
+        if res_limit is not None:
+            return res_limit
+
+        # 3. Incrementar contador analítico histórico de la plantilla
+        PlantillaMaestra.objects.filter(pk=plantilla.pk).update(
+            descargas_totales=F('descargas_totales') + 1
+        )
+
+        # Determinar extensión y MIME oficial
+        ext_map = {
+            'XLSX': ('.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+            'DOCX': ('.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+            'PDF': ('.pdf', 'application/pdf'),
+        }
+        default_ext, content_type = ext_map.get(plantilla.tipo_archivo, ('.docx', 'application/octet-stream'))
+        if file_path:
+            real_ext = os.path.splitext(file_path)[1].lower()
+            if real_ext in ('.xlsx', '.xls', '.xlsm', '.docx', '.doc', '.pdf'):
+                default_ext = real_ext
+
+        safe_base = re.sub(r'[^A-Za-z0-9ÁÉÍÓÚáéíóúÑñ_\-\s]', '', plantilla.nombre).strip()
+        safe_base = re.sub(r'\s+', '_', safe_base)[:120] or f"Documento_SST_{plantilla.pk}"
+        download_name = f"{safe_base}{default_ext}"
+
+        if file_path:
+            resp = FileResponse(
+                open(file_path, 'rb'),
+                as_attachment=True,
+                filename=download_name,
+                content_type=content_type,
+            )
+            resp['Access-Control-Expose-Headers'] = 'Content-Disposition'
+            return resp
+
+        # Respaldo desde bucket remoto privado (ej. Cloudflare R2 / S3) sin exponer la URL real al cliente
+        try:
+            req_remote = urllib.request.Request(plantilla.url_remota, method='GET')
+            with urllib.request.urlopen(req_remote, timeout=20) as remote_resp:
+                contenido = remote_resp.read()
+            resp = HttpResponse(contenido, content_type=content_type)
+            resp['Content-Disposition'] = f'attachment; filename="{download_name}"'
+            resp['Access-Control-Expose-Headers'] = 'Content-Disposition'
+            return resp
+        except Exception:
+            return Response(
+                {"error": "No fue posible recuperar el archivo desde el repositorio documental remoto."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
 
     @action(detail=True, methods=['get'], url_path='preview')
     def preview(self, request, pk=None):
         plantilla = self.get_object()
         if not plantilla.archivo_fuente:
-            return Response({"error": "La plantilla no tiene un archivo fuente asignado."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"error": "La plantilla no tiene un archivo fuente local para vista previa."}, status=status.HTTP_400_BAD_REQUEST)
         
         file_path = plantilla.archivo_fuente.path
         import os
@@ -684,7 +884,8 @@ class PlantillaMaestraViewSet(viewsets.ModelViewSet):
                     footer_xml = 'word/footer1.xml' if 'word/footer1.xml' in docx.namelist() else None
 
                     header_elements = parse_file_elements(header_xml, header_rels) if header_xml else []
-                    body_elements = parse_file_elements('word/document.xml', doc_rels)
+                    # Muestra protegida de primeros 18 bloques para impedir copia completa sin consumir cupo
+                    body_elements = parse_file_elements('word/document.xml', doc_rels)[:18]
                     footer_elements = parse_file_elements(footer_xml, footer_rels) if footer_xml else []
 
                     return Response({
@@ -699,11 +900,15 @@ class PlantillaMaestraViewSet(viewsets.ModelViewSet):
                 return Response({"error": f"Error al parsear estructura Word: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
                 
         elif tipo == 'PDF':
-            url = request.build_absolute_uri(plantilla.archivo_fuente.url)
+            # No exponemos la URL cruda del PDF en preview para proteger el cupo de descargas
             return Response({
-                "tipo": "PDF",
+                "tipo": "PDF_FICHA",
                 "data": {
-                    "url": url
+                    "nombre": plantilla.nombre,
+                    "rubro": plantilla.rubro,
+                    "categoria": plantilla.categoria,
+                    "tamano_bytes": plantilla.tamano_bytes,
+                    "mensaje": "Documento oficial en formato Adobe PDF verificado. Utiliza el botón 'Descargar Original' para obtener el archivo completo."
                 }
             })
             

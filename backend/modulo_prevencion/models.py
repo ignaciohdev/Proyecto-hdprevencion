@@ -468,7 +468,8 @@ class ContadorDescargas(models.Model):
 
 class PlantillaMaestra(models.Model):
     """
-    Formatos base oficiales subidos por los administradores de la plataforma.
+    Formatos base oficiales de la biblioteca documental (+5.000 documentos SST).
+    Soporta almacenamiento local/S3 en `archivo_fuente` o referencia `url_remota` (Cloudflare R2).
     """
     TIPO_XLSX = 'XLSX'
     TIPO_DOCX = 'DOCX'
@@ -481,18 +482,58 @@ class PlantillaMaestra(models.Model):
     ]
 
     nombre = models.CharField(
-        max_length=255, 
+        max_length=255,
+        db_index=True,
         verbose_name="Nombre de la Plantilla"
     )
     tipo_archivo = models.CharField(
         max_length=10,
         choices=TIPO_ARCHIVO_CHOICES,
+        db_index=True,
         verbose_name="Tipo de Archivo"
+    )
+    rubro = models.CharField(
+        max_length=80,
+        blank=True,
+        default='',
+        db_index=True,
+        verbose_name="Rubro / Industria"
+    )
+    categoria = models.CharField(
+        max_length=80,
+        blank=True,
+        default='',
+        db_index=True,
+        verbose_name="Categoría Documental"
+    )
+    codigo_referencia = models.CharField(
+        max_length=200,
+        blank=True,
+        default='',
+        db_index=True,
+        verbose_name="Código / Ruta Relativa de Importación",
+        help_text="Identificador idempotente utilizado por el importador masivo de documentos."
     )
     archivo_fuente = models.FileField(
         upload_to='plantillas_maestras/',
+        null=True,
+        blank=True,
         verbose_name="Archivo Fuente",
-        help_text="Archivo oficial cargado al servidor."
+        help_text="Archivo oficial cargado al servidor o bucket."
+    )
+    url_remota = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        verbose_name="URL Remota Privada (R2 / S3 Opcional)"
+    )
+    tamano_bytes = models.PositiveBigIntegerField(
+        default=0,
+        verbose_name="Tamaño del Archivo (Bytes)"
+    )
+    descargas_totales = models.PositiveIntegerField(
+        default=0,
+        verbose_name="Descargas Históricas Totales"
     )
     fecha_ultima_actualizacion = models.DateTimeField(
         auto_now=True,
@@ -502,7 +543,29 @@ class PlantillaMaestra(models.Model):
     class Meta:
         verbose_name = "Plantilla Maestra"
         verbose_name_plural = "Plantillas Maestras"
-        ordering = ['-fecha_ultima_actualizacion']
+        ordering = ['-fecha_ultima_actualizacion', '-id']
+        indexes = [
+            models.Index(fields=['rubro', 'categoria']),
+            models.Index(fields=['tipo_archivo', 'rubro']),
+            models.Index(fields=['-descargas_totales']),
+        ]
+
+    def save(self, *args, **kwargs) -> None:
+        if not self.rubro or not self.categoria:
+            from .clasificador_documentos import inferir_taxonomia_documento
+            inf = inferir_taxonomia_documento(self.nombre, self.codigo_referencia, self.tipo_archivo)
+            if not self.rubro:
+                self.rubro = inf['rubro']
+            if not self.categoria:
+                self.categoria = inf['categoria']
+            if not self.tipo_archivo:
+                self.tipo_archivo = inf['tipo_archivo']
+        if self.archivo_fuente and not self.tamano_bytes:
+            try:
+                self.tamano_bytes = int(self.archivo_fuente.size or 0)
+            except Exception:
+                pass
+        super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         return f"{self.nombre} ({self.tipo_archivo})"

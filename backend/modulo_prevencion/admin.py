@@ -203,16 +203,27 @@ class ContadorDescargasAdmin(admin.ModelAdmin):
 @admin.register(PlantillaMaestra)
 class PlantillaMaestraAdmin(admin.ModelAdmin):
     """
-    Gestión de las plantillas maestras (Formatos base XLSX, DOCX, PDF).
+    Gestión de la biblioteca de plantillas maestras (+5.000 formatos XLSX, DOCX, PDF).
     """
     list_display = (
-        'nombre', 
-        'tipo_archivo', 
-        'fecha_ultima_actualizacion'
+        'nombre',
+        'tipo_archivo',
+        'rubro',
+        'categoria',
+        'descargas_totales',
+        'tamano_kb_display',
+        'fecha_ultima_actualizacion',
     )
-    list_filter = ('tipo_archivo',)
-    search_fields = ('nombre',)
+    list_filter = ('tipo_archivo', 'rubro', 'categoria')
+    search_fields = ('nombre', 'rubro', 'categoria', 'codigo_referencia')
+    readonly_fields = ('descargas_totales', 'tamano_bytes', 'fecha_ultima_actualizacion')
     date_hierarchy = 'fecha_ultima_actualizacion'
+
+    @admin.display(description="Tamaño", ordering="tamano_bytes")
+    def tamano_kb_display(self, obj):
+        if not obj.tamano_bytes:
+            return "-"
+        return f"{round(obj.tamano_bytes / 1024, 1)} KB"
 
 
 @admin.register(DocumentoUsuario)

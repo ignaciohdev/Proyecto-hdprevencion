@@ -2,7 +2,7 @@
 // Conforme a estándares modernos de Service Workers, Next.js 16 (App Router) y Ley N° 21.719
 
 const CACHE_NAME_PREFIX = "hdprevencion";
-const CACHE_VERSION = "v1.2";
+const CACHE_VERSION = "v1.3";
 const STATIC_CACHE = `${CACHE_NAME_PREFIX}-static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `${CACHE_NAME_PREFIX}-dynamic-${CACHE_VERSION}`;
 const API_CACHE = `${CACHE_NAME_PREFIX}-api-${CACHE_VERSION}`;
@@ -46,6 +46,7 @@ const RUTAS_DATOS_PERSONALES = [
   "/api/matrices-riesgo-miper",
   "/api/items-matriz-riesgo",
   "/api/privacidad",
+  "/api/pagos",
   "/api/dashboard",
   "/api/publico",
 ];

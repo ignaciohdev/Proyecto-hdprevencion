@@ -232,9 +232,45 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 
 class PlantillaMaestraSerializer(serializers.ModelSerializer):
+    """
+    Serializador del catálogo documental. Oculta `archivo_fuente` y `url_remota`
+    en lecturas (`write_only=True`) para impedir scraping sin pasar por el endpoint
+    autenticado `/descargar/` que controla la cuota mensual/semanal del plan.
+    """
+    tiene_archivo = serializers.SerializerMethodField()
+    soporta_edicion_nube = serializers.SerializerMethodField()
+
     class Meta:
         model = PlantillaMaestra
-        fields = '__all__'
+        fields = (
+            'id',
+            'nombre',
+            'tipo_archivo',
+            'rubro',
+            'categoria',
+            'tamano_bytes',
+            'descargas_totales',
+            'fecha_ultima_actualizacion',
+            'tiene_archivo',
+            'soporta_edicion_nube',
+            'archivo_fuente',
+            'url_remota',
+            'codigo_referencia',
+        )
+        extra_kwargs = {
+            'archivo_fuente': {'write_only': True, 'required': False},
+            'url_remota': {'write_only': True, 'required': False},
+            'codigo_referencia': {'write_only': True, 'required': False},
+            'tamano_bytes': {'read_only': True},
+            'descargas_totales': {'read_only': True},
+        }
+
+    def get_tiene_archivo(self, obj) -> bool:
+        return bool(obj.archivo_fuente or obj.url_remota)
+
+    def get_soporta_edicion_nube(self, obj) -> bool:
+        from .clasificador_documentos import soporta_editor_nube_interactivo
+        return soporta_editor_nube_interactivo(obj.nombre, obj.id)
 
 
 class DocumentoUsuarioSerializer(serializers.ModelSerializer):

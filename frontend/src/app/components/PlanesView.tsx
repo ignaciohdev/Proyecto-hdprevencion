@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { authFetch, ensureAccessToken, getApiUrl, getSessionUser } from "../utils/api";
+import { authFetch, ensureAccessToken, getApiUrl, getSessionUser, parseJsonResponse } from "../utils/api";
 
 interface LimitesPlan {
   max_copias_nube?: number;
@@ -80,9 +80,195 @@ interface PasarelasDisponibles {
 type FiltroSegmento = "TODOS" | "INDIVIDUAL" | "CORPORATIVO";
 type PasarelaCodigo = "MERCADOPAGO" | "ASTROPAY";
 
+// Catálogo oficial de respaldo para garantizar renderizado inmediato incluso durante cold-start del backend
+const PLANES_OFICIALES_FALLBACK: PlanInfo[] = [
+  {
+    id: 1,
+    codigo: "basico",
+    nombre: "Plan Gratis",
+    descripcion_corta:
+      "Explora los +5.000 documentos con 10 descargas mensuales y recorre el software SST en modo vitrina.",
+    precio: "0.00",
+    periodo_descargas: "MENSUAL",
+    limite_semanal: 10,
+    modo_sst: "VITRINA",
+    es_plan_fundador: false,
+    disponible_hasta: null,
+    contratable_ahora: true,
+    esta_disponible_contratacion: true,
+    edicion_nube: false,
+    marca_agua: true,
+    marca_blanca: false,
+    asientos: 1,
+    acceso_servicios: false,
+    limites: {
+      max_empresas: 0,
+      max_trabajadores_total: 0,
+      max_peligros_por_miper: 0,
+      max_entregas_epp_mes: 0,
+      max_charlas_qr_mes: 0,
+      max_firmas_por_charla: 0,
+      max_fotos_hallazgos_mes: 0,
+      max_pdfs_contratistas: 0,
+    },
+  },
+  {
+    id: 2,
+    codigo: "fundador",
+    nombre: "Plan Fundador",
+    descripcion_corta:
+      "Oferta exclusiva primeros 3 meses: 100 descargas semanales + acceso Demo Beta a módulos SST con voz directa en mejoras.",
+    precio: "10000.00",
+    periodo_descargas: "SEMANAL",
+    limite_semanal: 100,
+    modo_sst: "DEMO_FUNDADOR",
+    es_plan_fundador: true,
+    disponible_hasta: null,
+    contratable_ahora: true,
+    esta_disponible_contratacion: true,
+    edicion_nube: true,
+    marca_agua: true,
+    marca_blanca: false,
+    asientos: 1,
+    acceso_servicios: false,
+    limites: {
+      max_empresas: 3,
+      max_trabajadores_total: 30,
+      max_peligros_por_miper: 15,
+      max_entregas_epp_mes: 10,
+      max_charlas_qr_mes: 3,
+      max_firmas_por_charla: 15,
+      max_fotos_hallazgos_mes: 0,
+      max_pdfs_contratistas: 0,
+    },
+  },
+  {
+    id: 3,
+    codigo: "profesional",
+    nombre: "Plan Profesional",
+    descripcion_corta:
+      "Operación SST oficial para PYMEs y asesores en crecimiento con 150 descargas semanales y almacenamiento de evidencias.",
+    precio: "15990.00",
+    periodo_descargas: "SEMANAL",
+    limite_semanal: 150,
+    modo_sst: "OPERATIVO",
+    es_plan_fundador: false,
+    disponible_hasta: null,
+    contratable_ahora: true,
+    esta_disponible_contratacion: true,
+    edicion_nube: true,
+    marca_agua: false,
+    marca_blanca: false,
+    asientos: 1,
+    acceso_servicios: true,
+    limites: {
+      max_empresas: 5,
+      max_trabajadores_total: 100,
+      max_peligros_por_miper: 45,
+      max_entregas_epp_mes: 50,
+      max_charlas_qr_mes: 12,
+      max_firmas_por_charla: 35,
+      max_fotos_hallazgos_mes: 25,
+      max_pdfs_contratistas: 25,
+    },
+  },
+  {
+    id: 4,
+    codigo: "expert",
+    nombre: "Plan Expert",
+    descripcion_corta:
+      "Capacidad avanzada para prevencionistas senior e industrias con 250 descargas semanales y amplia cobertura multi-faena.",
+    precio: "29990.00",
+    periodo_descargas: "SEMANAL",
+    limite_semanal: 250,
+    modo_sst: "OPERATIVO",
+    es_plan_fundador: false,
+    disponible_hasta: null,
+    contratable_ahora: true,
+    esta_disponible_contratacion: true,
+    edicion_nube: true,
+    marca_agua: false,
+    marca_blanca: false,
+    asientos: 1,
+    acceso_servicios: true,
+    limites: {
+      max_empresas: 12,
+      max_trabajadores_total: 300,
+      max_peligros_por_miper: 120,
+      max_entregas_epp_mes: 150,
+      max_charlas_qr_mes: 30,
+      max_firmas_por_charla: 80,
+      max_fotos_hallazgos_mes: 80,
+      max_pdfs_contratistas: 80,
+    },
+  },
+  {
+    id: 5,
+    codigo: "corporativo",
+    nombre: "Plan Corporativo",
+    descripcion_corta:
+      "Diseñado para departamentos SST y consultoras: 4 asientos de equipo, Marca Blanca, 500 descargas semanales y hasta 35 empresas.",
+    precio: "79990.00",
+    periodo_descargas: "SEMANAL",
+    limite_semanal: 500,
+    modo_sst: "OPERATIVO",
+    es_plan_fundador: false,
+    disponible_hasta: null,
+    contratable_ahora: true,
+    esta_disponible_contratacion: true,
+    edicion_nube: true,
+    marca_agua: false,
+    marca_blanca: true,
+    asientos: 4,
+    acceso_servicios: true,
+    limites: {
+      max_empresas: 35,
+      max_trabajadores_total: 1000,
+      max_peligros_por_miper: 300,
+      max_entregas_epp_mes: 500,
+      max_charlas_qr_mes: 100,
+      max_firmas_por_charla: 200,
+      max_fotos_hallazgos_mes: 250,
+      max_pdfs_contratistas: 250,
+    },
+  },
+  {
+    id: 6,
+    codigo: "enterprise",
+    nombre: "Plan Enterprise",
+    descripcion_corta:
+      "Máxima potencia sin restricciones: 8 asientos multi-usuario, Marca Blanca y acceso 100% ilimitado a descargas y módulos SST.",
+    precio: "149990.00",
+    periodo_descargas: "SEMANAL",
+    limite_semanal: 999999,
+    modo_sst: "OPERATIVO",
+    es_plan_fundador: false,
+    disponible_hasta: null,
+    contratable_ahora: true,
+    esta_disponible_contratacion: true,
+    edicion_nube: true,
+    marca_agua: false,
+    marca_blanca: true,
+    asientos: 8,
+    acceso_servicios: true,
+    limites: {
+      max_empresas: -1,
+      max_trabajadores_total: -1,
+      max_peligros_por_miper: -1,
+      max_entregas_epp_mes: -1,
+      max_charlas_qr_mes: -1,
+      max_firmas_por_charla: -1,
+      max_fotos_hallazgos_mes: -1,
+      max_pdfs_contratistas: -1,
+    },
+  },
+];
+
 export default function PlanesView() {
   const router = useRouter();
-  const [planes, setPlanes] = useState<PlanInfo[]>([]);
+  const [planes, setPlanes] = useState<PlanInfo[]>(PLANES_OFICIALES_FALLBACK);
+  const [apiOfflineFallback, setApiOfflineFallback] = useState(false);
+  const [apiErrorDetail, setApiErrorDetail] = useState<string | null>(null);
   const [currentPlan, setCurrentPlan] = useState<SuscripcionActivaInfo | null>(null);
   const [descargasUtilizadas, setDescargasUtilizadas] = useState(0);
   const [periodoActivo, setPeriodoActivo] = useState<"SEMANAL" | "MENSUAL">("MENSUAL");
@@ -107,13 +293,33 @@ export default function PlanesView() {
         fetch(getApiUrl("/api/pagos/pasarelas/")).catch(() => null),
       ]);
 
-      if (!resPlanes.ok) throw new Error("Error al cargar el catálogo de planes.");
-      const dataPlanes: PlanInfo[] = await resPlanes.json();
-      setPlanes(dataPlanes);
+      if (!resPlanes.ok) {
+        await parseJsonResponse(resPlanes);
+        throw new Error(`El servidor respondió con estado HTTP ${resPlanes.status}.`);
+      }
+
+      const rawPlanes = await parseJsonResponse<PlanInfo[] | { results?: PlanInfo[] }>(resPlanes);
+      const listaPlanes = Array.isArray(rawPlanes)
+        ? rawPlanes
+        : Array.isArray(rawPlanes?.results)
+        ? rawPlanes.results
+        : [];
+
+      if (listaPlanes.length > 0) {
+        setPlanes(listaPlanes);
+        setApiOfflineFallback(false);
+        setApiErrorDetail(null);
+      } else {
+        setPlanes(PLANES_OFICIALES_FALLBACK);
+        setApiOfflineFallback(true);
+        setApiErrorDetail("El catálogo remoto aún no devolvió planes activos; mostrando catálogo oficial.");
+      }
 
       if (resPasarelas && resPasarelas.ok) {
-        const dataPasarelas: PasarelasDisponibles = await resPasarelas.json();
-        setPasarelas(dataPasarelas);
+        const dataPasarelas = await parseJsonResponse<PasarelasDisponibles>(resPasarelas).catch(
+          () => null
+        );
+        if (dataPasarelas) setPasarelas(dataPasarelas);
       }
 
       const sessionUser = await getSessionUser();
@@ -139,8 +345,14 @@ export default function PlanesView() {
         }
       }
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : "No se pudieron cargar los planes.";
-      console.error(msg);
+      const msg =
+        error instanceof Error
+          ? error.message
+          : "No fue posible conectar con el servidor de suscripciones.";
+      console.warn("[PlanesView] Mostrando catálogo oficial de respaldo:", msg);
+      setPlanes(PLANES_OFICIALES_FALLBACK);
+      setApiOfflineFallback(true);
+      setApiErrorDetail(msg);
     } finally {
       setLoading(false);
     }
@@ -192,6 +404,29 @@ export default function PlanesView() {
 
   const handleSeleccionarPlan = async (plan: PlanInfo) => {
     setMessage(null);
+
+    if (apiOfflineFallback) {
+      setActionLoading(plan.codigo);
+      try {
+        const resPing = await fetch(getApiUrl("/api/planes/"));
+        if (!resPing.ok) throw new Error(`HTTP ${resPing.status}`);
+        const dataPing = await parseJsonResponse<PlanInfo[]>(resPing);
+        if (Array.isArray(dataPing) && dataPing.length > 0) {
+          setPlanes(dataPing);
+          setApiOfflineFallback(false);
+          setApiErrorDetail(null);
+        }
+      } catch {
+        setActionLoading(null);
+        setMessage({
+          type: "error",
+          text: "El servidor backend aún no responde. Si estás en local, inicia el backend en el puerto 8000; si estás en producción, espera unos segundos mientras despierta el servidor y presiona «Reintentar conexión».",
+        });
+        return;
+      }
+      setActionLoading(null);
+    }
+
     const token = await ensureAccessToken();
     if (!token) {
       router.push(`/ingreso?next=/panel/planes`);
@@ -366,7 +601,7 @@ export default function PlanesView() {
           <div className="inline-flex bg-slate-950/80 p-1.5 rounded-2xl border border-slate-800 self-start">
             {(
               [
-                { id: "TODOS", label: "Todos (6)" },
+                { id: "TODOS", label: `Todos (${planes.length})` },
                 { id: "INDIVIDUAL", label: "Individual (1 Asiento)" },
                 { id: "CORPORATIVO", label: "Equipos (4 y 8 Asientos)" },
               ] as { id: FiltroSegmento; label: string }[]
@@ -386,6 +621,29 @@ export default function PlanesView() {
           </div>
         </div>
       </div>
+
+      {/* Aviso de respaldo cuando el backend está despertando o desconectado */}
+      {apiOfflineFallback && (
+        <div className="p-4 rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-xs max-w-4xl mx-auto shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="space-y-0.5 text-center sm:text-left">
+            <p className="font-extrabold">
+              ⚡ Catálogo oficial cargado en modo vista previa (sin conexión en vivo con la API)
+            </p>
+            <p className="text-amber-700 dark:text-amber-400/90">
+              {apiErrorDetail
+                ? `Detalle técnico: ${apiErrorDetail}`
+                : "El servidor backend puede estar iniciando o apagado temporalmente. Para contratar un plan necesitas conexión activa con el servidor."}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => fetchPlanesYUsuario()}
+            className="px-4 py-2 rounded-xl text-xs font-extrabold bg-amber-600 hover:bg-amber-700 text-white shrink-0 cursor-pointer transition-colors"
+          >
+            🔄 Reintentar conexión
+          </button>
+        </div>
+      )}
 
       {/* Alertas de estado */}
       {message && (
@@ -579,7 +837,7 @@ export default function PlanesView() {
                         ? "Acceso Demo Beta SST + Canal directo de recomendaciones"
                         : esEnterprise
                         ? "Todos los módulos SST 100% desbloqueados e ilimitados"
-                        : "Software SST D.S. 44 + Ley Karin operativo oficial"}
+                        : "Software SST D.S. N° 44 + Ley Karin operativo oficial"}
                     </span>
                   </li>
 

@@ -5221,6 +5221,159 @@ class PlanesCuotasYPasarelasTestCase(APITestCase):
         self.assertEqual(res['suprimidos'].get('Trabajador'), 1)
 
 
+class BibliotecaDocumentalEscalabilidadTestCase(APITestCase):
+    """
+    Valida la Fase 2 (Biblioteca Escalable +5.000 Documentos):
+    1. Exploración pública paginada con facetas SQL y ocultamiento anti-scraping de `archivo_fuente`.
+    2. Descarga directa del archivo original autenticada descontando cupo mensual (10/mes Gratis) y bloqueo 403 al exceder.
+    3. Vista previa protegida de PDF sin filtrar URL cruda.
+    4. Comando `importar_documentos` recursivo, clasificación automática por carpetas e idempotencia sin duplicados.
+    """
+
+    def setUp(self):
+        import tempfile
+        import shutil
+        from django.core.files.base import ContentFile
+        from .models import ContadorDescargas, PlantillaMaestra
+        from .planes_cuotas import asegurar_planes_oficiales
+
+        asegurar_planes_oficiales(preservar_fechas_fundador=False)
+        self._tmpdir = tempfile.mkdtemp(prefix="hd_docs_test_")
+        self.addCleanup(lambda: shutil.rmtree(self._tmpdir, ignore_errors=True))
+
+        self.user = Usuario.objects.create_user(
+            username="lector_gratis_f2",
+            email="lector.f2@hdprevencion.cl",
+            password="SecurePassword123!@#",
+        )
+        self.plan_gratis = Plan.objects.get(codigo='basico')
+        self.plan_fundador = Plan.objects.get(codigo='fundador')
+        Suscripcion.objects.create(
+            usuario=self.user,
+            plan=self.plan_gratis,
+            estado=Suscripcion.ESTADO_ACTIVA,
+            fecha_inicio=timezone.now(),
+        )
+        ContadorDescargas.objects.create(usuario=self.user, descargas_semanales=0)
+
+        self.plantilla_pdf = PlantillaMaestra(
+            nombre="Procedimiento PTS Excavaciones en Obra Civil",
+            tipo_archivo="PDF",
+        )
+        self.plantilla_pdf.archivo_fuente.save(
+            "pts_excavaciones_test.pdf",
+            ContentFile(b"%PDF-1.4 contenido oficial prueba"),
+            save=True,
+        )
+
+        login_res = self.client.post(reverse('token_obtain_pair'), {
+            'username': 'lector_gratis_f2',
+            'password': 'SecurePassword123!@#',
+        })
+        self.auth = {'HTTP_AUTHORIZATION': f"Bearer {login_res.data['access']}"}
+
+    def test_catalogo_publico_paginado_sin_exponer_url_fuente_y_preview_pdf_protegido(self):
+        # Visitante anónimo puede explorar y buscar con paginación y facetas
+        res = self.client.get('/api/plantillas-maestras/?paginado=1&page=1&search=Excavaciones')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['count'], 1)
+        self.assertIn('facetas', res.data)
+        item = res.data['results'][0]
+        self.assertEqual(item['rubro'], 'Construcción')
+        self.assertEqual(item['categoria'], 'Procedimientos y PTS')
+        self.assertNotIn('archivo_fuente', item)
+        self.assertNotIn('url_remota', item)
+
+        # Preview PDF devuelve ficha protegida sin URL cruda del PDF
+        res_prev = self.client.get(f'/api/plantillas-maestras/{self.plantilla_pdf.id}/preview/')
+        self.assertEqual(res_prev.status_code, 200)
+        self.assertEqual(res_prev.data['tipo'], 'PDF_FICHA')
+        self.assertNotIn('url', res_prev.data.get('data', {}))
+
+        # Visitante anónimo NO puede descargar el archivo original
+        res_anon_dl = self.client.get(f'/api/plantillas-maestras/{self.plantilla_pdf.id}/descargar/')
+        self.assertEqual(res_anon_dl.status_code, 401)
+
+    def test_descarga_directa_original_descuenta_cupo_mensual_y_desbloquea_en_fundador(self):
+        from .models import ContadorDescargas
+        # Dejar al usuario Gratis con 9 de 10 descargas mensuales usadas
+        ContadorDescargas.objects.filter(usuario=self.user).update(
+            descargas_semanales=9,
+            fecha_ultima_descarga=timezone.now(),
+        )
+
+        # Descarga #10 -> permitida (200 attachment)
+        res_ok = self.client.get(
+            f'/api/plantillas-maestras/{self.plantilla_pdf.id}/descargar/',
+            **self.auth,
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertIn('attachment', res_ok.get('Content-Disposition', ''))
+        # Cerrar stream de FileResponse para liberar archivo en Windows
+        b"".join(res_ok.streaming_content) if getattr(res_ok, 'streaming', False) else None
+
+        self.plantilla_pdf.refresh_from_db()
+        self.assertEqual(self.plantilla_pdf.descargas_totales, 1)
+
+        # Descarga #11 en el mismo mes -> bloqueada con 403 DOWNLOAD_QUOTA_EXCEEDED
+        res_bloqueada = self.client.get(
+            f'/api/plantillas-maestras/{self.plantilla_pdf.id}/descargar/',
+            **self.auth,
+        )
+        self.assertEqual(res_bloqueada.status_code, 403)
+        self.assertEqual(res_bloqueada.data.get('code'), 'DOWNLOAD_QUOTA_EXCEEDED')
+
+        # Al activar Plan Fundador (100/sem), vuelve a permitir la descarga
+        Suscripcion.objects.filter(usuario=self.user).update(estado=Suscripcion.ESTADO_CANCELADA)
+        Suscripcion.objects.create(
+            usuario=self.user,
+            plan=self.plan_fundador,
+            estado=Suscripcion.ESTADO_ACTIVA,
+            fecha_inicio=timezone.now(),
+            fecha_vencimiento=timezone.now() + timezone.timedelta(days=30),
+        )
+        res_fundador = self.client.get(
+            f'/api/plantillas-maestras/{self.plantilla_pdf.id}/descargar/',
+            **self.auth,
+        )
+        self.assertEqual(res_fundador.status_code, 200)
+        b"".join(res_fundador.streaming_content) if getattr(res_fundador, 'streaming', False) else None
+
+    def test_comando_importar_documentos_recursivo_e_idempotente(self):
+        import os
+        from io import StringIO
+        from django.core.management import call_command
+        from .models import PlantillaMaestra
+
+        dir_mineria = os.path.join(self._tmpdir, "01_Mineria")
+        dir_agro = os.path.join(self._tmpdir, "02_Agropecuaria")
+        os.makedirs(dir_mineria, exist_ok=True)
+        os.makedirs(dir_agro, exist_ok=True)
+
+        with open(os.path.join(dir_mineria, "Matriz_IPER_Rajo_Abierto.xlsx"), "wb") as f:
+            f.write(b"PK\x03\x04fake_xlsx_bytes")
+        with open(os.path.join(dir_agro, "Protocolo_Plaguicidas_Campo.docx"), "wb") as f:
+            f.write(b"PK\x03\x04fake_docx_bytes")
+        # Archivo temporal de Office que debe ser ignorado
+        with open(os.path.join(dir_mineria, "~$Matriz_IPER_Rajo_Abierto.xlsx"), "wb") as f:
+            f.write(b"temp_lock")
+
+        conteo_previo = PlantillaMaestra.objects.count()
+        out = StringIO()
+        call_command("importar_documentos", self._tmpdir, stdout=out)
+        self.assertEqual(PlantillaMaestra.objects.count(), conteo_previo + 2)
+
+        doc_min = PlantillaMaestra.objects.get(codigo_referencia="01_Mineria/Matriz_IPER_Rajo_Abierto.xlsx")
+        self.assertEqual(doc_min.rubro, "Minería")
+        self.assertEqual(doc_min.categoria, "Matrices IPER / MIPER")
+        self.assertEqual(doc_min.tipo_archivo, "XLSX")
+
+        # Segunda ejecución sobre la misma carpeta -> 0 duplicados (idempotente)
+        call_command("importar_documentos", self._tmpdir, stdout=out)
+        self.assertEqual(PlantillaMaestra.objects.count(), conteo_previo + 2)
+
+
+
 
 
 
