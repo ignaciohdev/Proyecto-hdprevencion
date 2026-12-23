@@ -33,7 +33,7 @@ export function ModalInformeVisita({
     <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 z-50 overflow-y-auto animate-fadeIn">
       <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-8 max-w-4xl w-full shadow-2xl my-4 sm:my-8 relative max-h-[90vh] overflow-y-auto">
         {/* Cabecera modal no imprimible */}
-        <div className="no-print flex justify-between items-center mb-4 pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div className="print:hidden flex justify-between items-center mb-4 pb-3 border-b border-slate-200 dark:border-slate-800">
           <div>
             <span className="text-[10px] font-bold text-sky-600 uppercase tracking-wider block">
               Estándar Mutualidades (ACHS / Mutual / IST) & Dirección del Trabajo
@@ -61,8 +61,8 @@ export function ModalInformeVisita({
           </div>
         </div>
 
-        {/* Configuración rápida de metadatos del informe (no-print) */}
-        <div className="no-print bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-slate-800 mb-6 space-y-3 text-xs">
+        {/* Configuración rápida de metadatos del informe (print:hidden) */}
+        <div className="print:hidden bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-slate-800 mb-6 space-y-3 text-xs">
           <span className="font-bold text-slate-700 dark:text-slate-300 block">
             ⚙️ Datos para el Membrete y Firmas del Informe Técnico:
           </span>
@@ -266,7 +266,7 @@ export function ModalInformeVisita({
         </div>
 
         {/* Pie del modal no imprimible */}
-        <div className="no-print flex justify-end space-x-3 pt-4 border-t border-slate-200 dark:border-slate-800 mt-4">
+        <div className="print:hidden flex justify-end space-x-3 pt-4 border-t border-slate-200 dark:border-slate-800 mt-4">
           <button
             type="button"
             onClick={onClose}

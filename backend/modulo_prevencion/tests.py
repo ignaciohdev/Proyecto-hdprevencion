@@ -5628,6 +5628,203 @@ class Fase3EmpresasFundadorYAsientosTestCase(APITestCase):
         self.assertEqual(r_stats_1.json()["cartera"]["total_trabajadores"], 1)
 
 
+class Fase4CierresLegalesYMetricasTestCase(APITestCase):
+    """
+    Pruebas integrales de Fase 4:
+    - Semáforo Contratista exigiendo trío crítico (F30 + F30_1 + ODI) para AL_DIA.
+    - Flujo completo Ley Karin (INVESTIGACION_INTERNA -> FINALIZADA) + seguimiento público Zero-PII + sello Demo.
+    - Supresión ARCO de Trabajador usando ESTADO_DESVINCULADO sin AttributeError.
+    - Telemetría administrativa real (/api/admin/metricas-plataforma/) con separación staff vs superuser.
+    """
+
+    def setUp(self):
+        from .planes_cuotas import asegurar_planes_oficiales
+        from .models import Plan, Suscripcion, ContadorDescargas, Empresa
+
+        asegurar_planes_oficiales()
+        self.password = "ClaveSegura2026!HD"
+        self.plan_fundador = Plan.objects.get(codigo="fundador")
+
+        self.fundador = Usuario.objects.create_user(
+            username="prev_f4_fund",
+            email="prev_f4_fund@test.cl",
+            password=self.password,
+        )
+        ContadorDescargas.objects.create(usuario=self.fundador)
+        Suscripcion.objects.create(
+            usuario=self.fundador,
+            plan=self.plan_fundador,
+            estado=Suscripcion.ESTADO_ACTIVA,
+            fecha_inicio=timezone.now(),
+            fecha_vencimiento=timezone.now() + timezone.timedelta(days=30),
+        )
+
+        self.moderador = Usuario.objects.create_user(
+            username="mod_f4",
+            email="mod_f4@test.cl",
+            password=self.password,
+            is_staff=True,
+            mfa_enabled=True,
+        )
+        self.superadmin = Usuario.objects.create_superuser(
+            username="root_f4",
+            email="root_f4@test.cl",
+            password=self.password,
+        )
+        self.superadmin.mfa_enabled = True
+        self.superadmin.save(update_fields=["mfa_enabled"])
+
+        self.empresa = Empresa.objects.create(
+            prevencionista=self.fundador,
+            razon_social="Constructora Pacífico Sur SpA",
+            rut="12.345.678-5",
+            mutualidad="MUTUAL",
+        )
+
+    def _headers(self, user: Usuario) -> dict:
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        access = str(RefreshToken.for_user(user).access_token)
+        return {"HTTP_AUTHORIZATION": f"Bearer {access}"}
+
+    def test_semaforo_contratista_exige_f30_f30_1_y_odi(self):
+        from datetime import date, timedelta
+        from .models import Contratista, DocumentoContratista
+
+        con = Contratista.objects.create(
+            usuario=self.fundador,
+            empresa_principal=self.empresa,
+            razon_social="Montajes Externos Ltda",
+            rut="11.111.111-1",
+            tipo="CONTRATISTA",
+            giro="Montaje",
+            nombre_representante="Pedro Soto",
+            email_contacto="p@montajes.cl",
+            telefono_contacto="+56911112222",
+            fecha_ingreso=date.today(),
+        )
+        self.assertEqual(con.estado_cumplimiento, "SIN_DOCUMENTOS")
+
+        venc = date.today() + timedelta(days=90)
+        DocumentoContratista.objects.create(
+            contratista=con,
+            tipo="F30",
+            fecha_emision=date.today(),
+            fecha_vencimiento=venc,
+        )
+        DocumentoContratista.objects.create(
+            contratista=con,
+            tipo="F30_1",
+            fecha_emision=date.today(),
+            fecha_vencimiento=venc,
+        )
+        # Falta ODI -> debe figurar INCOMPLETO, nunca AL_DIA
+        self.assertEqual(con.estado_cumplimiento, "INCOMPLETO")
+        self.assertEqual(con.documentos_criticos_faltantes, ["ODI"])
+
+        DocumentoContratista.objects.create(
+            contratista=con,
+            tipo="ODI",
+            fecha_emision=date.today(),
+            fecha_vencimiento=venc,
+        )
+        self.assertEqual(con.estado_cumplimiento, "AL_DIA")
+        self.assertEqual(con.documentos_criticos_faltantes, [])
+
+    def test_ley_karin_investigacion_cierre_seguimiento_zeropii_y_sello_demo(self):
+        from .models import DenunciaLeyKarin
+
+        # 1. Endpoint público de empresas informa es_demo_fundador=True para Plan Fundador
+        r_pub_emp = self.client.get(
+            f"/api/publico/{self.fundador.uuid}/empresas/?empresa={self.empresa.id}"
+        )
+        self.assertEqual(r_pub_emp.status_code, 200)
+        self.assertTrue(r_pub_emp.json()[0]["es_demo_fundador"])
+
+        # 2. Crear denuncia y transicionar por INVESTIGACION_INTERNA -> FINALIZADA
+        den = DenunciaLeyKarin.objects.create(
+            empresa=self.empresa,
+            tipo_afectacion=DenunciaLeyKarin.TIPO_ACOSO_LABORAL,
+            rut_denunciante="11.111.111-1",
+            nombre_denunciante="Denunciante Reservado",
+            correo_denunciante="reservado@test.cl",
+            nombre_denunciado="Jefatura Area",
+            descripcion_circunstanciada="Relato confidencial de prueba",
+        )
+        h_fund = self._headers(self.fundador)
+
+        r_inv = self.client.post(
+            f"/api/denuncias-ley-karin/{den.id}/iniciar-investigacion-interna/",
+            {"nota_investigacion": "Investigador externo designado"},
+            format="json",
+            **h_fund,
+        )
+        self.assertEqual(r_inv.status_code, 200)
+        self.assertEqual(r_inv.json()["estado_tramite"], "INVESTIGACION_INTERNA")
+
+        r_fin = self.client.post(
+            f"/api/denuncias-ley-karin/{den.id}/finalizar-denuncia/",
+            {"conclusion_cierre": "Investigación concluida con medidas aplicadas"},
+            format="json",
+            **h_fund,
+        )
+        self.assertEqual(r_fin.status_code, 200)
+        self.assertEqual(r_fin.json()["estado_tramite"], "FINALIZADA")
+
+        # 3. Consulta pública Zero-PII por código KARIN-YYYY-XXXXXXXX
+        codigo = den.codigo_seguimiento
+        r_seg = self.client.get(f"/api/publico/ley-karin/seguimiento/{codigo}/")
+        self.assertEqual(r_seg.status_code, 200)
+        seg_data = r_seg.json()
+        self.assertEqual(seg_data["codigo_seguimiento"], codigo)
+        self.assertEqual(seg_data["estado_tramite"], "FINALIZADA")
+        for campo_prohibido in (
+            "rut_denunciante",
+            "nombre_denunciante",
+            "correo_denunciante",
+            "nombre_denunciado",
+            "descripcion_circunstanciada",
+        ):
+            self.assertNotIn(campo_prohibido, seg_data)
+
+    def test_arco_supresion_trabajador_estado_desvinculado_y_metricas_admin(self):
+        from .models import Trabajador
+        from .arco import ejecutar_supresion_titular
+
+        trab = Trabajador.objects.create(
+            empresa=self.empresa,
+            rut="11.111.111-1",
+            nombres="Camila",
+            apellidos="Vega",
+            cargo="Analista",
+            estado=Trabajador.ESTADO_ACTIVO,
+        )
+        res_sup = ejecutar_supresion_titular(
+            usuario_actor=self.fundador,
+            rut="11.111.111-1",
+            forzar_anonimizacion_sst=True,
+        )
+        self.assertIn("Trabajador", res_sup["suprimidos"])
+        trab.refresh_from_db()
+        self.assertEqual(trab.estado, Trabajador.ESTADO_DESVINCULADO)
+
+        # Telemetría admin: usuario normal -> 403; staff -> solo contenido; superuser -> contenido + negocio ($9.990 MRR)
+        self.assertEqual(
+            self.client.get("/api/admin/metricas-plataforma/", **self._headers(self.fundador)).status_code,
+            403,
+        )
+        r_mod = self.client.get("/api/admin/metricas-plataforma/", **self._headers(self.moderador))
+        self.assertEqual(r_mod.status_code, 200)
+        self.assertIn("contenido", r_mod.json())
+        self.assertNotIn("negocio", r_mod.json())
+
+        r_root = self.client.get("/api/admin/metricas-plataforma/", **self._headers(self.superadmin))
+        self.assertEqual(r_root.status_code, 200)
+        self.assertIn("negocio", r_root.json())
+        self.assertGreaterEqual(r_root.json()["negocio"]["mrr_estimado_clp"], 9990)
+
+
+
 
 
 

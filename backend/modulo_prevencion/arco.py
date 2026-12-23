@@ -346,7 +346,7 @@ MAPA_DATOS_PERSONALES: dict[str, dict[str, Any]] = {
         'modelo': MiembroCPHS,
         'tabla': 'modulo_prevencion_miembrocphs',
         'categoria_titular': 'Integrante Comité Paritario (CPHS)',
-        'causa_licitud': 'Art. 13 letra c) Ley N° 21.719 (Ley N° 16.744 Art. 66, D.S. N° 54/1969 y D.S. N° 44)',
+        'causa_licitud': 'Art. 13 letra c) Ley N° 21.719 (Ley N° 16.744 Art. 66 y D.S. N° 44)',
         'plazo_conservacion': 'Duración del mandato (2 años) más 5 años de archivo legal CPHS',
         'es_sensible': False,
         'campos_rectificables': ('nombre', 'cargo'),
@@ -360,7 +360,7 @@ MAPA_DATOS_PERSONALES: dict[str, dict[str, Any]] = {
         'modelo': ActaSesionCPHS,
         'tabla': 'modulo_prevencion_actasesioncphs',
         'categoria_titular': 'Integrante / Asistente a Sesión CPHS',
-        'causa_licitud': 'Art. 13 letra c) Ley N° 21.719 (D.S. N° 54/1969 MINTRAB obligación de actas)',
+        'causa_licitud': 'Art. 13 letra c) Ley N° 21.719 (D.S. N° 44 MINTRAB obligación de actas CPHS)',
         'plazo_conservacion': '5 años para fiscalización Dirección del Trabajo',
         'es_sensible': False,
         'campos_rectificables': (),
@@ -498,7 +498,7 @@ CATALOGO_SIN_PII: dict[str, dict[str, Any]] = {
         'columnas': ('id', 'contratista', 'tipo', 'nombre_personalizado', 'fecha_emision', 'fecha_vencimiento', 'archivo', 'notas', 'fecha_carga'),
     },
     'ComiteParitario': {
-        'causa_licitud': 'Entidad organizacional CPHS por centro de trabajo (D.S. N° 54/1969)',
+        'causa_licitud': 'Entidad organizacional CPHS por centro de trabajo (D.S. N° 44)',
         'columnas': (
             'id', 'empresa', 'centro_trabajo', 'nombre', 'fecha_constitucion',
             'fecha_vencimiento_mandato', 'estado', 'folio_registro_rel_dt',

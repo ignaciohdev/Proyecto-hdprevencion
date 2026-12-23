@@ -48,6 +48,7 @@ const RUTAS_DATOS_PERSONALES = [
   "/api/privacidad",
   "/api/pagos",
   "/api/feedback-fundador",
+  "/api/admin",
   "/api/dashboard",
   "/api/publico",
 ];

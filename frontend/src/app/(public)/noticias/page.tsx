@@ -300,6 +300,19 @@ export default function NoticiasPage() {
     return [...noticiasApi, ...complementarios];
   }, [noticiasApi]);
 
+  // Soporte de enlace directo compartido (?id=<id>)
+  useEffect(() => {
+    if (typeof window === "undefined" || loading) return;
+    const idParam = new URLSearchParams(window.location.search).get("id");
+    if (!idParam) return;
+    const numId = Number(idParam);
+    if (Number.isNaN(numId)) return;
+    const encontrado = catalogoCompleto.find((a) => a.id === numId);
+    if (encontrado) {
+      setArticuloLectura(encontrado);
+    }
+  }, [catalogoCompleto, loading]);
+
   // Artículos filtrados por búsqueda y categoría
   const articulosFiltrados = useMemo(() => {
     return catalogoCompleto.filter((art) => {
@@ -444,21 +457,19 @@ export default function NoticiasPage() {
   };
 
   const handleCompartir = (articulo: NoticiaItem) => {
-    if (typeof navigator !== "undefined" && navigator.share) {
+    const shareUrl =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/noticias?id=${articulo.id}`
+        : "";
+    if (typeof navigator !== "undefined" && navigator.share && shareUrl) {
       navigator.share({
         title: articulo.titulo,
         text: articulo.subtitulo,
-        url: window.location.href,
+        url: shareUrl,
       }).catch(() => {});
     } else {
       handleCopiarEnlace(articulo);
     }
-  };
-
-  const handleSuscripcionBoletin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!emailBoletin || !emailBoletin.includes("@")) return;
-    setBoletinSuscrito(true);
   };
 
   return (
@@ -913,45 +924,33 @@ export default function NoticiasPage() {
               </div>
             </div>
 
-            {/* Widget 2: Boletín Semanal de Cambios Normativos */}
+            {/* Widget 2: Cuenta Gratuita y Alertas Normativas Opt-In (Ley N° 21.719) */}
             <div className="bg-gradient-to-br from-slate-900 to-slate-950 text-white rounded-2xl p-6 border border-slate-800 shadow-xl space-y-4">
               <div className="flex items-center gap-2">
                 <span className="p-1.5 rounded-lg bg-orange-500/20 text-orange-400 font-bold text-sm">
                   📬
                 </span>
                 <h3 className="font-extrabold text-sm text-white">
-                  Boletín de Alertas Normativas
+                  Alertas Normativas & +5.000 Formatos
                 </h3>
               </div>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Recibe en tu correo cada lunes el resumen ejecutivo de nuevos dictámenes de la Dirección del Trabajo, circulares SUSESO y formatos descargables.
+                Crea tu cuenta gratuita para obtener <strong>10 descargas mensuales</strong> y activar en tu perfil la recepción opcional de nuevos dictámenes DT y circulares SUSESO con consentimiento auditable (Ley N° 21.719).
               </p>
-
-              {boletinSuscrito ? (
-                <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs text-center font-bold">
-                  ✓ ¡Suscripción exitosa! Te hemos enviado la edición vigente de la Agenda SST 2026.
-                </div>
-              ) : (
-                <form onSubmit={handleSuscripcionBoletin} className="space-y-2">
-                  <input
-                    type="email"
-                    required
-                    value={emailBoletin}
-                    onChange={(e) => setEmailBoletin(e.target.value)}
-                    placeholder="tu-correo@empresa.cl"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-500"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-md cursor-pointer"
-                  >
-                    Suscribirme Gratis
-                  </button>
-                  <p className="text-[10px] text-slate-500 text-center">
-                    Cero spam. Desuscríbete cuando desees con un clic.
-                  </p>
-                </form>
-              )}
+              <div className="space-y-2 pt-1">
+                <a
+                  href="/registro"
+                  className="block w-full text-center py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-md"
+                >
+                  Crear Cuenta Gratis →
+                </a>
+                <a
+                  href="/documentos"
+                  className="block w-full text-center py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs transition-all"
+                >
+                  Explorar Biblioteca (+5.000 Docs)
+                </a>
+              </div>
             </div>
 
             {/* Widget 3: Acceso Directo a Normativa Vigente */}

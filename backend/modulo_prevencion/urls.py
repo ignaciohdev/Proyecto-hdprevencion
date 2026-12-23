@@ -23,6 +23,7 @@ from .views import (
     RectificacionDatosView, SupresionAnonimizacionView, OposicionTratamientoView,
     EjecutarSolicitudARCOView,
     FeedbackFundadorViewSet, GestionAsientosEquipoView, GestionAsientoDetalleView,
+    PublicoLeyKarinSeguimientoView, AdminPlataformaMetricasView,
 )
 from .pagos import (
     AstroPayWebhookView,
@@ -86,6 +87,9 @@ urlpatterns = [
     path('usuarios/asientos/', GestionAsientosEquipoView.as_view(), name='usuarios_asientos'),
     path('usuarios/asientos/<int:asiento_id>/', GestionAsientoDetalleView.as_view(), name='usuarios_asiento_detalle'),
 
+    # Telemetría real de administración y moderación (sin mocks)
+    path('admin/metricas-plataforma/', AdminPlataformaMetricasView.as_view(), name='admin_metricas_plataforma'),
+
     # Pasarelas de Pago Duales (Mercado Pago Chile + AstroPay) y Webhooks firmados HMAC
     path('pagos/pasarelas/', PasarelasPagoInfoView.as_view(), name='pagos_pasarelas_info'),
     path('pagos/crear-checkout/', CrearCheckoutPagoView.as_view(), name='pagos_crear_checkout'),
@@ -121,6 +125,11 @@ urlpatterns = [
         'publico/<uuid:prevencionista_uuid>/empresas/',
         PublicoEmpresasListView.as_view(),
         name='publico_empresas_list'
+    ),
+    path(
+        'publico/ley-karin/seguimiento/<str:codigo>/',
+        PublicoLeyKarinSeguimientoView.as_view(),
+        name='publico_ley_karin_seguimiento'
     ),
 
     # Endpoints de la API generados por el router

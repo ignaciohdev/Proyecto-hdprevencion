@@ -4,6 +4,7 @@ import { useEffect, useState, use } from "react";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { authFetch, getApiUrl } from "../../../../utils/api";
+import { formatearRutChileno, validarRutChileno } from "../../../../utils/rut";
 
 interface TemaCapacitacion {
   id: number;
@@ -111,19 +112,51 @@ export default function DetalleCapacitacionPage({ params }: { params: Promise<{ 
     return () => clearInterval(interval);
   }, [capacitacionId, capacitacion?.estado]);
 
-  const handleAddAsistente = (e: React.FormEvent) => {
+  const persistirAsistentesServidor = async (nuevaLista: Asistente[]) => {
+    setAsistentesLocales(nuevaLista);
+    try {
+      const res = await authFetch(getApiUrl(`/api/registro-capacitacion/${capacitacionId}/`), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ asistentes: nuevaLista }),
+      });
+      if (res.ok) {
+        const actualizado = await res.json();
+        setCapacitacion(actualizado);
+        setAsistentesLocales(actualizado.asistentes || nuevaLista);
+      }
+    } catch {
+      // Se mantiene copia en memoria en caso de corte momentáneo
+    }
+  };
+
+  const handleAddAsistente = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formAsistente.nombre.trim() || !formAsistente.rut.trim() || !formAsistente.firma.trim()) {
       alert("Por favor completa el nombre, RUT y la firma del trabajador.");
       return;
     }
+    const checkRut = validarRutChileno(formAsistente.rut);
+    if (!checkRut.valido) {
+      alert(checkRut.error || "El RUT ingresado no es válido.");
+      return;
+    }
 
-    setAsistentesLocales([...asistentesLocales, { ...formAsistente }]);
+    const nuevaLista = [
+      ...asistentesLocales,
+      {
+        nombre: formAsistente.nombre.trim(),
+        rut: checkRut.formateado,
+        firma: formAsistente.firma.trim(),
+      },
+    ];
     setFormAsistente({ nombre: "", rut: "", firma: "" });
+    await persistirAsistentesServidor(nuevaLista);
   };
 
-  const handleRemoveAsistente = (idx: number) => {
-    setAsistentesLocales(asistentesLocales.filter((_, i) => i !== idx));
+  const handleRemoveAsistente = async (idx: number) => {
+    const nuevaLista = asistentesLocales.filter((_, i) => i !== idx);
+    await persistirAsistentesServidor(nuevaLista);
   };
 
   const handleFinalizarCharla = async () => {

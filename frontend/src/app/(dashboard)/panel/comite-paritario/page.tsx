@@ -48,6 +48,35 @@ export default function ComiteParitarioPage() {
   const [slotTipo, setSlotTipo] = useState<"TITULAR" | "SUPLENTE">("TITULAR");
   const [isModalCrearActaOpen, setIsModalCrearActaOpen] = useState<boolean>(false);
   const [actaParaImprimir, setActaParaImprimir] = useState<ActaSesionCPHS | null>(null);
+  const [folioRelInput, setFolioRelInput] = useState<string>("");
+  const [guardandoRel, setGuardandoRel] = useState<boolean>(false);
+
+  useEffect(() => {
+    setFolioRelInput(comiteActual?.folio_registro_rel_dt || "");
+  }, [comiteActual]);
+
+  const handleGuardarFolioRelDt = async () => {
+    if (!comiteActual || !folioRelInput.trim()) return;
+    setGuardandoRel(true);
+    try {
+      const hoyIso = new Date().toISOString().slice(0, 10);
+      const res = await authFetch(`/api/comites-paritarios/${comiteActual.id}/`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          folio_registro_rel_dt: folioRelInput.trim(),
+          fecha_registro_rel_dt: comiteActual.fecha_registro_rel_dt || hoyIso,
+        }),
+      });
+      if (res.ok) {
+        const actualizado: ComiteParitario = await res.json();
+        setComiteActual(actualizado);
+        setComites((prev) => prev.map((c) => (c.id === actualizado.id ? actualizado : c)));
+      }
+    } finally {
+      setGuardandoRel(false);
+    }
+  };
 
   // 1. Cargar Empresas, Centros de Trabajo y Trabajadores iniciales
   const cargarCatalogos = useCallback(async () => {
@@ -337,6 +366,58 @@ export default function ComiteParitarioPage() {
         <>
           {/* TARJETAS RESUMEN LEGAL */}
           <ResumenLegalStats stats={stats} loading={loadingStats} />
+
+          {/* CONTROL DE INSCRIPCIÓN REL DIRECCIÓN DEL TRABAJO (15 DÍAS HÁBILES - D.S. N° 44) */}
+          <div
+            className={`p-4 sm:p-5 rounded-2xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+              comiteActual.folio_registro_rel_dt
+                ? "bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-800/70"
+                : "bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800/70"
+            }`}
+          >
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                    comiteActual.folio_registro_rel_dt
+                      ? "bg-emerald-600 text-white"
+                      : "bg-amber-600 text-white"
+                  }`}
+                >
+                  {comiteActual.folio_registro_rel_dt
+                    ? "✓ Inscrito en REL DT"
+                    : "⏳ Plazo Legal 15 Días Hábiles (REL DT)"}
+                </span>
+                {comiteActual.alerta_plazo_rel_15dias && (
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Fecha límite carga Mi DT: {comiteActual.alerta_plazo_rel_15dias}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Conforme al D.S. N° 44, el acta de constitución y elección del CPHS debe registrarse en el{" "}
+                <strong>Registro Electrónico Laboral (REL) de la Dirección del Trabajo</strong> dentro de los 15 días hábiles siguientes a la elección.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+              <input
+                type="text"
+                value={folioRelInput}
+                onChange={(e) => setFolioRelInput(e.target.value)}
+                placeholder="Ej. REL-DT-2026-00984"
+                className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-900 dark:text-white"
+              />
+              <button
+                type="button"
+                onClick={handleGuardarFolioRelDt}
+                disabled={guardandoRel || !folioRelInput.trim()}
+                className="px-4 py-2 rounded-xl text-xs font-extrabold bg-slate-900 hover:bg-slate-800 dark:bg-orange-600 dark:hover:bg-orange-500 text-white disabled:opacity-50 cursor-pointer"
+              >
+                {guardandoRel ? "Guardando..." : "Guardar Folio REL DT"}
+              </button>
+            </div>
+          </div>
 
           {/* BARRA DE PESTAÑAS */}
           <div className="border-b border-slate-200 dark:border-slate-800 flex items-center space-x-6">

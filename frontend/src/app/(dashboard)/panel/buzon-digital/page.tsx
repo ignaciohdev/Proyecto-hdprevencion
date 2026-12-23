@@ -339,6 +339,64 @@ export default function BuzonDigitalPage() {
     }
   };
 
+  // Pasar a Investigación Interna (Plazo 30 días Art. 211-C CT)
+  const handleIniciarInvestigacionInterna = async () => {
+    if (!selectedKarin) return;
+    const nota = window.prompt(
+      "Indica el nombre o cargo del investigador designado y observaciones de apertura de la Investigación Interna (30 días):",
+      "Se designa investigador interno imparcial con formación en acoso laboral/sexual y se notifica apertura a las partes."
+    );
+    if (nota === null) return;
+    setSaving(true);
+    try {
+      const res = await authFetch(
+        getApiUrl(`/api/denuncias-ley-karin/${selectedKarin.id}/iniciar-investigacion-interna/`),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nota_investigacion: nota.trim() }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No se pudo iniciar la investigación interna.");
+      setSelectedKarin(data);
+      setDenuncias((prev) => prev.map((d) => (d.id === data.id ? data : d)));
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Error al actualizar estado.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Cerrar expediente en estado FINALIZADA
+  const handleFinalizarDenuncia = async () => {
+    if (!selectedKarin) return;
+    const conclusion = window.prompt(
+      "Ingresa la resolución o dictamen final de cierre del procedimiento Ley Karin (quedará registrado en la bitácora auditada):",
+      ""
+    );
+    if (!conclusion || !conclusion.trim()) return;
+    setSaving(true);
+    try {
+      const res = await authFetch(
+        getApiUrl(`/api/denuncias-ley-karin/${selectedKarin.id}/finalizar-denuncia/`),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conclusion_cierre: conclusion.trim() }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No se pudo finalizar el expediente.");
+      setSelectedKarin(data);
+      setDenuncias((prev) => prev.map((d) => (d.id === data.id ? data : d)));
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Error al finalizar expediente.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Filtros Sugerencias
   const sugerenciasFiltradas = sugerencias.filter((s) => {
     if (filtroTipoSug !== "TODOS" && s.tipo !== filtroTipoSug) return false;
@@ -873,6 +931,27 @@ export default function BuzonDigitalPage() {
                     >
                       🏛️ Derivación DT
                     </button>
+
+                    {selectedKarin.estado_tramite !== "INVESTIGACION_INTERNA" &&
+                      selectedKarin.estado_tramite !== "FINALIZADA" && (
+                        <button
+                          onClick={handleIniciarInvestigacionInterna}
+                          disabled={saving}
+                          className="flex-1 min-w-[150px] py-2.5 px-3 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 rounded-xl text-xs font-bold transition-all cursor-pointer text-center disabled:opacity-50"
+                        >
+                          🔎 Investigación Interna
+                        </button>
+                      )}
+
+                    {selectedKarin.estado_tramite !== "FINALIZADA" && (
+                      <button
+                        onClick={handleFinalizarDenuncia}
+                        disabled={saving}
+                        className="flex-1 min-w-[140px] py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer text-center disabled:opacity-50"
+                      >
+                        ✅ Finalizar Expediente
+                      </button>
+                    )}
                   </div>
 
                   {/* Registro de Auditoría Inmutable */}

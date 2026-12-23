@@ -654,18 +654,9 @@ export default function AccidentesPage() {
                           {/* Ver Ficha Detallada */}
                           <button
                             onClick={() => router.push(`/panel/accidentes/${r.id}`)}
-                            className="text-orange-600 hover:text-orange-700 dark:text-orange-400 font-semibold text-xs px-2 py-1.5 cursor-pointer"
+                            className="text-orange-600 hover:text-orange-700 dark:text-orange-400 font-semibold text-xs px-2.5 py-1.5 cursor-pointer"
                           >
-                            Ficha
-                          </button>
-
-                          {/* Eliminar */}
-                          <button
-                            onClick={() => handleDelete(r.id)}
-                            className="text-red-500 hover:text-red-700 text-xs px-1.5 py-1.5 cursor-pointer"
-                            title="Eliminar registro"
-                          >
-                            ✕
+                            Ficha →
                           </button>
                         </div>
                       </td>

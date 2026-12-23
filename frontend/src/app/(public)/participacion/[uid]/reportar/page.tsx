@@ -1,14 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
+import { getApiUrl } from '../../../../utils/api';
+import { formatearRutChileno, validarRutChileno } from '../../../../utils/rut';
 
 type FormState = 'idle' | 'submitting' | 'success' | 'error';
 
 export default function ReportarRiesgoPage() {
   const { uid } = useParams<{ uid: string }>();
+  const [empresaIdParam, setEmpresaIdParam] = useState<number | null>(null);
+  const [esDemoFundador, setEsDemoFundador] = useState(false);
 
   const [form, setForm] = useState({
     descripcion: '',
@@ -29,12 +31,45 @@ export default function ReportarRiesgoPage() {
   );
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
+    const { name, value } = e.target;
+    setForm(prev => ({
+      ...prev,
+      [name]: name === 'rut_reportante' ? formatearRutChileno(value) : value,
+    }));
   };
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !uid) return;
+    const empStr = new URLSearchParams(window.location.search).get('empresa');
+    if (!empStr) return;
+    const parsed = Number(empStr);
+    if (!Number.isNaN(parsed) && parsed > 0) {
+      setEmpresaIdParam(parsed);
+      fetch(getApiUrl(`/api/publico/${uid}/empresas/?empresa=${parsed}`))
+        .then((r) => (r.ok ? r.json() : []))
+        .then((arr) => {
+          if (Array.isArray(arr) && arr[0]?.es_demo_fundador) {
+            setEsDemoFundador(true);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [uid]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.descripcion.trim() || !form.lugar.trim()) return;
+
+    let rutLimpioFormateado: string | null = null;
+    if (form.rut_reportante.trim()) {
+      const checkRut = validarRutChileno(form.rut_reportante);
+      if (!checkRut.valido) {
+        setErrorMsg(checkRut.error || 'El RUT opcional ingresado no es válido.');
+        setFormState('error');
+        return;
+      }
+      rutLimpioFormateado = checkRut.formateado;
+    }
 
     if (tieneDatosOpcionales && !aceptaPrivacidad) {
       setErrorMsg('Debes autorizar expresamente el tratamiento de tus datos identificatorios opcionales o dejarlos en blanco para reportar de forma anónima.');
@@ -46,14 +81,15 @@ export default function ReportarRiesgoPage() {
     setErrorMsg('');
 
     try {
-      const res = await fetch(`${API_URL}/publico/${uid}/reportar-riesgo/`, {
+      const res = await fetch(getApiUrl(`/api/publico/${uid}/reportar-riesgo/`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          ...(empresaIdParam ? { empresa: empresaIdParam } : {}),
           descripcion: form.descripcion,
           lugar: form.lugar,
           nombre_reportante: form.nombre_reportante || null,
-          rut_reportante: form.rut_reportante || null,
+          rut_reportante: rutLimpioFormateado,
           contacto_reportante: form.contacto_reportante || null,
           acepta_privacidad: tieneDatosOpcionales ? aceptaPrivacidad : false,
         }),
@@ -95,6 +131,11 @@ export default function ReportarRiesgoPage() {
         {/* Header */}
         <div style={styles.header}>
           <div style={styles.badge}>🦺 Portal de Participación</div>
+          {esDemoFundador && (
+            <div style={{ marginTop: '8px', padding: '6px 12px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.16)', border: '1px solid rgba(245, 158, 11, 0.4)', color: '#fde68a', fontSize: '11px', fontWeight: 700 }}>
+              🧪 Entorno Demo Fundador (Canal en Modo de Evaluación)
+            </div>
+          )}
           <h1 style={styles.title}>Reportar Condición Insegura</h1>
           <p style={styles.subtitle}>
             Usa este formulario para informar sobre un peligro, condición o

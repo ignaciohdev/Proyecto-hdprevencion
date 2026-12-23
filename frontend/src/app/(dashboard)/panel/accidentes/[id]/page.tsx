@@ -51,6 +51,8 @@ interface AccidentRecord {
   aviso_autoridades_realizado: boolean;
   aviso_autoridades_folio?: string | null;
   aviso_autoridades_fecha?: string | null;
+  reanudacion_autorizada?: boolean;
+  resolucion_reanudacion_dt_seremi?: string;
   dias_perdidos: number;
   alta_medica: boolean;
   fecha_creacion: string;
@@ -65,6 +67,56 @@ export default function DetalleAccidentePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [userPlan, setUserPlan] = useState<any>(null);
+  const [savingAccion, setSavingAccion] = useState(false);
+  const [resolucionInput, setResolucionInput] = useState("");
+
+  useEffect(() => {
+    setResolucionInput(record?.resolucion_reanudacion_dt_seremi || "");
+  }, [record?.resolucion_reanudacion_dt_seremi]);
+
+  const toggleEstadoMedida = async (idx: number) => {
+    if (!record || savingAccion) return;
+    const nuevoPlan = record.plan_accion.map((item, i) =>
+      i === idx
+        ? { ...item, estado: (item.estado === "REALIZADO" ? "PENDIENTE" : "REALIZADO") as "PENDIENTE" | "REALIZADO" }
+        : item
+    );
+    setSavingAccion(true);
+    try {
+      const res = await authFetch(getApiUrl(`/api/accidentes/${record.id}/`), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan_accion: nuevoPlan }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setRecord(updated);
+      }
+    } finally {
+      setSavingAccion(false);
+    }
+  };
+
+  const guardarResolucionReanudacion = async () => {
+    if (!record || !resolucionInput.trim()) return;
+    setSavingAccion(true);
+    try {
+      const res = await authFetch(getApiUrl(`/api/accidentes/${record.id}/`), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reanudacion_autorizada: true,
+          resolucion_reanudacion_dt_seremi: resolucionInput.trim(),
+        }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setRecord(updated);
+      }
+    } finally {
+      setSavingAccion(false);
+    }
+  };
 
   useEffect(() => {
     const fetchData = async () => {
@@ -319,9 +371,19 @@ export default function DetalleAccidentePage() {
                       {new Date(item.fecha_limite).toLocaleDateString()}
                     </td>
                     <td className="p-2 text-center font-bold">
-                      <span className={item.estado === "REALIZADO" ? "text-emerald-600" : "text-red-500"}>
-                        {item.estado}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleEstadoMedida(idx)}
+                        disabled={savingAccion}
+                        title="Clic para alternar estado de cumplimiento de la medida"
+                        className={`px-2 py-0.5 rounded font-bold cursor-pointer transition-colors ${
+                          item.estado === "REALIZADO"
+                            ? "text-emerald-700 bg-emerald-50 hover:bg-emerald-100 print:bg-transparent"
+                            : "text-red-600 bg-red-50 hover:bg-red-100 print:bg-transparent"
+                        }`}
+                      >
+                        {item.estado === "REALIZADO" ? "✓ REALIZADO" : "⏳ PENDIENTE"}
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -394,6 +456,36 @@ export default function DetalleAccidentePage() {
                     ? `✓ Folio: ${record.aviso_autoridades_folio || "Realizado"}`
                     : "Pendiente"}
                 </span>
+              </div>
+
+              <div className="md:col-span-3 pt-2 mt-1 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="text-slate-500 block text-[10px] uppercase font-semibold">
+                    Levantamiento de Suspensión / Reanudación de Faena (Art. 76 Ley 16.744)
+                  </span>
+                  <span className={`font-bold ${record.reanudacion_autorizada ? "text-emerald-700" : "text-amber-700"}`}>
+                    {record.reanudacion_autorizada
+                      ? `✓ Autorizada — Resolución: ${record.resolucion_reanudacion_dt_seremi}`
+                      : "Pendiente de Resolución Formal DT / SEREMI de Salud"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 print:hidden">
+                  <input
+                    type="text"
+                    value={resolucionInput}
+                    onChange={(e) => setResolucionInput(e.target.value)}
+                    placeholder="N° Resolución DT / SEREMI"
+                    className="border border-slate-300 rounded-lg px-2.5 py-1 text-xs bg-white text-slate-900"
+                  />
+                  <button
+                    type="button"
+                    onClick={guardarResolucionReanudacion}
+                    disabled={savingAccion || !resolucionInput.trim()}
+                    className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                  >
+                    Autorizar Reanudación
+                  </button>
+                </div>
               </div>
             </div>
           )}

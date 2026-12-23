@@ -2335,17 +2335,38 @@ class Contratista(models.Model):
         return f"{self.razon_social} ({self.rut})"
 
     @property
+    def documentos_criticos_faltantes(self) -> list[str]:
+        """
+        Retorna los tipos de documentos críticos obligatorios (F30, F30-1 y ODI D.S. N° 44)
+        que aún no se encuentran cargados o vigentes para acreditar estado AL_DIA.
+        """
+        docs_mgr: Any = getattr(self, 'documentos', None)
+        criticos = ['F30', 'F30_1', 'ODI']
+        if docs_mgr is None or not docs_mgr.exists():
+            return criticos
+        tipos_validos = {
+            doc.tipo
+            for doc in docs_mgr.all()
+            if doc.estado_calculado in ('VIGENTE', 'POR_VENCER', 'SIN_VENCIMIENTO')
+        }
+        return [c for c in criticos if c not in tipos_validos]
+
+    @property
     def estado_cumplimiento(self) -> str:
         """
         Determina el estado general de cumplimiento de la contratista basándose en sus documentos.
+        Exige el trío documental mínimo crítico (F30 + F30-1 + ODI) sin vencimientos para marcar AL_DIA.
         """
         docs_mgr: Any = getattr(self, 'documentos', None)
         if docs_mgr is None or not docs_mgr.exists():
             return 'SIN_DOCUMENTOS'
-        
-        estados = [doc.estado_calculado for doc in docs_mgr.all()]
+
+        docs_list = list(docs_mgr.all())
+        estados = [doc.estado_calculado for doc in docs_list]
         if 'VENCIDO' in estados:
             return 'CRITICO'
+        if self.documentos_criticos_faltantes:
+            return 'INCOMPLETO'
         if 'POR_VENCER' in estados:
             return 'POR_VENCER'
         return 'AL_DIA'

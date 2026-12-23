@@ -321,7 +321,7 @@ export default function ModalImprimirMiper({
           {/* Cuadro de Triple Visado Legal Oficial (Prevencionista + CPHS + Representante Legal) */}
           <div className="pt-4 border-t border-slate-300 page-break-inside-avoid">
             <p className="text-[9px] text-slate-500 mb-5 italic text-center">
-              Matriz IPERC elaborada conforme a los Arts. 2 N° 20 y 7 del D.S. N° 44 (Reglamento sobre Gestión de Seguridad y Salud en el Trabajo), D.S. N° 594, Ley N° 16.744 y Cláusula 6.1.2 de la Norma ISO 45001:2018. Visada con la participación del Comité Paritario de Higiene y Seguridad (Art. 66 Ley 16.744 / D.S. 54).
+              Matriz IPERC elaborada conforme a los Arts. 2 N° 20 y 7 del D.S. N° 44 (Reglamento sobre Gestión de Seguridad y Salud en el Trabajo), D.S. N° 594, Ley N° 16.744 y Cláusula 6.1.2 de la Norma ISO 45001:2018. Visada con la participación del Comité Paritario de Higiene y Seguridad (Art. 66 Ley N° 16.744 / D.S. N° 44).
             </p>
             <div className="grid grid-cols-3 gap-8 max-w-4xl mx-auto text-center text-[10px]">
               {/* Prevencionista */}

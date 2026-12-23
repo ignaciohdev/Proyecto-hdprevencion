@@ -103,7 +103,7 @@ export default function BarraConectividad() {
                 📡 Modo Faena Offline (Sin Señal)
               </strong>
               <span className="hidden md:inline ml-1 text-orange-100">
-                — Puedes seguir consultando información y registrando actividades; los datos se guardarán localmente y se sincronizarán al recuperar conexión.
+                — Catálogos públicos visitados disponibles en caché; los reportes e inspecciones con cola local en IndexedDB se sincronizarán al recuperar señal.
               </span>
               <span className="inline md:hidden ml-1 text-orange-100">
                 — Operando localmente.

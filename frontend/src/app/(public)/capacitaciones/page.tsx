@@ -108,7 +108,7 @@ const PROGRAMAS_CAPACITACION: Programa[] = [
     normaLegal: "D.S. N° 44 Art. 15 / Ley 16.744",
   },
   {
-    id: "CPHS_DS54",
+    id: "CPHS_DS44",
     categoriaNormativa: "Participación Paritaria",
     titulo: "Capacitación y Asesoría a Comités Paritarios (CPHS)",
     perfilRelator: "Asesor Senior en Gestión Preventiva",
@@ -523,7 +523,7 @@ export default function CapacitacionesPublicPage() {
                     <option value="EXTINTORES_EMERGENCIAS">Uso Práctico de Extintores Portátiles (DS 594)</option>
                     <option value="SEGURIDAD_CRITICA">Seguridad en Altura Física & Espacios Confinados</option>
                     <option value="INDUCCION_ODI">Información de Riesgos Laborales (ODI - Art. 15 D.S. N° 44)</option>
-                    <option value="CPHS_DS54">Comités Paritarios de Higiene y Seguridad (D.S. N° 44)</option>
+                    <option value="CPHS_DS44">Comités Paritarios de Higiene y Seguridad (D.S. N° 44)</option>
                     <option value="A_MEDIDA">Programa Técnico Personalizado a Medida</option>
                   </select>
                 </div>

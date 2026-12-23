@@ -10,7 +10,8 @@ interface ContratistaResumen {
   tipo: "CONTRATISTA" | "PROVEEDOR";
   activo: boolean;
   fecha_ingreso: string;
-  estado_cumplimiento: "AL_DIA" | "POR_VENCER" | "CRITICO" | "SIN_DOCUMENTOS";
+  estado_cumplimiento: "AL_DIA" | "POR_VENCER" | "CRITICO" | "INCOMPLETO" | "SIN_DOCUMENTOS";
+  documentos_criticos_faltantes?: string[];
   cant_trabajadores: number;
   cant_documentos: number;
   empresa_principal?: number | null;
@@ -292,7 +293,8 @@ export default function ContratistasPage() {
             style={s.selectInput}
           >
             <option value="TODOS">Todos</option>
-            <option value="AL_DIA">🟢 Al Día</option>
+            <option value="AL_DIA">🟢 Al Día (F30 + F30-1 + ODI)</option>
+            <option value="INCOMPLETO">🟠 Doc. Incompleta</option>
             <option value="POR_VENCER">🟡 Por Vencer</option>
             <option value="CRITICO">🔴 Crítico</option>
             <option value="SIN_DOCUMENTOS">⚪ Sin Documentos</option>
@@ -336,6 +338,9 @@ export default function ContratistasPage() {
                 if (item.estado_cumplimiento === "AL_DIA") {
                   badgeStyle = s.badgeGreen;
                   badgeText = "Al Día";
+                } else if (item.estado_cumplimiento === "INCOMPLETO") {
+                  badgeStyle = s.badgeYellow;
+                  badgeText = `Falta ${(item.documentos_criticos_faltantes || []).join(", ") || "Doc. Crítica"}`;
                 } else if (item.estado_cumplimiento === "POR_VENCER") {
                   badgeStyle = s.badgeYellow;
                   badgeText = "Por Vencer";

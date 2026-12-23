@@ -536,6 +536,7 @@ class ContratistaSerializer(serializers.ModelSerializer):
     documentos = DocumentoContratistaSerializer(many=True, read_only=True)
     trabajadores = TrabajadorSubcontratadoSerializer(many=True, read_only=True)
     estado_cumplimiento = serializers.ReadOnlyField()
+    documentos_criticos_faltantes = serializers.ReadOnlyField()
 
     class Meta:
         model = Contratista
@@ -545,7 +546,7 @@ class ContratistaSerializer(serializers.ModelSerializer):
             'razon_social', 'rut', 'tipo', 'giro',
             'nombre_representante', 'email_contacto', 'telefono_contacto',
             'activo', 'fecha_ingreso', 'observaciones', 'fecha_creacion',
-            'documentos', 'trabajadores', 'estado_cumplimiento'
+            'documentos', 'trabajadores', 'estado_cumplimiento', 'documentos_criticos_faltantes'
         )
         extra_kwargs = {
             'usuario': {'required': False, 'read_only': True}
@@ -556,6 +557,7 @@ class ContratistaResumenSerializer(serializers.ModelSerializer):
     empresa_principal_nombre = serializers.CharField(source='empresa_principal.razon_social', read_only=True)
     centro_trabajo_nombre = serializers.CharField(source='centro_trabajo.nombre', read_only=True)
     estado_cumplimiento = serializers.ReadOnlyField()
+    documentos_criticos_faltantes = serializers.ReadOnlyField()
     cant_trabajadores = serializers.SerializerMethodField()
     cant_documentos = serializers.SerializerMethodField()
 
@@ -565,7 +567,8 @@ class ContratistaResumenSerializer(serializers.ModelSerializer):
             'id', 'empresa_principal', 'empresa_principal_nombre',
             'centro_trabajo', 'centro_trabajo_nombre',
             'razon_social', 'rut', 'tipo', 'activo', 'fecha_ingreso',
-            'estado_cumplimiento', 'cant_trabajadores', 'cant_documentos'
+            'estado_cumplimiento', 'documentos_criticos_faltantes',
+            'cant_trabajadores', 'cant_documentos'
         )
 
     def get_cant_trabajadores(self, obj):

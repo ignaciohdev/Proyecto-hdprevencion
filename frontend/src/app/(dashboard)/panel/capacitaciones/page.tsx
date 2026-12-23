@@ -392,14 +392,20 @@ Cumplimiento normativo auditado bajo la Ley N° 16.744, D.S. N° 44, Ley N° 21.
     }
   };
 
+  const whatsappComercial = (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "").replace(/\D/g, "");
+
   const abrirWhatsAppPrioritario = () => {
+    if (!whatsappComercial) {
+      router.push("/contacto");
+      return;
+    }
     const temaTexto = formSolicitud.temaId
       ? temasAcademia.find((t) => t.id === parseInt(formSolicitud.temaId))?.titulo
       : "Capacitación a Medida";
     const msg = encodeURIComponent(
       `Hola equipo HD Prevención, requiero cotización y coordinación prioritaria de un Relator Especializado (${formSolicitud.perfil_relator}) para la temática: "${temaTexto}" en modalidad ${formSolicitud.modalidad} para ${formSolicitud.cantidad_trabajadores} trabajadores en la ubicación: ${formSolicitud.region_comuna || "Terreno"}. Empresa: ${formSolicitud.empresa || "Cliente HD"}.`
     );
-    window.open(`https://wa.me/56999999999?text=${msg}`, "_blank");
+    window.open(`https://wa.me/${whatsappComercial}?text=${msg}`, "_blank");
   };
 
   return (
@@ -423,7 +429,7 @@ Cumplimiento normativo auditado bajo la Ley N° 16.744, D.S. N° 44, Ley N° 21.
               Capacitaciones, Conferencias & Relatorías
             </h1>
             <p className="text-slate-400 mt-2 text-sm leading-relaxed">
-              Gestiona actas digitales de firmas en faena, accede al catálogo oficial de conferencias on-demand con evaluación y certificado Ley 19.799, o solicita relatores externos acreditados (SEREMI / Kinesiólogos / Psicólogos) para tus centros de trabajo.
+              Gestiona tu Plan Anual de Capacitación (PAC) con actas digitales de firma QR en faena (Arts. 15 y 17 D.S. N° 44), o solicita relatores externos acreditados (SEREMI / Kinesiólogos / Psicólogos) para tus centros de trabajo.
             </p>
           </div>
 
@@ -456,24 +462,9 @@ Cumplimiento normativo auditado bajo la Ley N° 16.744, D.S. N° 44, Ley N° 21.
             }`}
           >
             <span className="text-base">📋</span>
-            <span>[Submódulo A] Mis Capacitaciones & Registros en Faena</span>
+            <span>Mis Capacitaciones & Actas QR en Faena</span>
             <span className="ml-1 bg-black/30 px-2 py-0.5 rounded-full text-[10px] font-mono">
               {capacitaciones.length}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("ACADEMIA")}
-            className={`px-5 py-3 rounded-2xl text-xs font-black transition-all flex items-center gap-2.5 cursor-pointer ${
-              activeTab === "ACADEMIA"
-                ? "bg-orange-600 text-white shadow-lg shadow-orange-600/30 ring-2 ring-orange-400/30"
-                : "bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700"
-            }`}
-          >
-            <span className="text-base">🎓</span>
-            <span>[Submódulo B] Academia HD: Conferencias Grabadas On-Demand</span>
-            <span className="ml-1 bg-black/30 px-2 py-0.5 rounded-full text-[10px] font-mono">
-              {temasAcademia.length} Cursos
             </span>
           </button>
 
@@ -486,7 +477,7 @@ Cumplimiento normativo auditado bajo la Ley N° 16.744, D.S. N° 44, Ley N° 21.
             }`}
           >
             <span className="text-base">👷</span>
-            <span>[Submódulo C] Solicitar Relator Externo Especializado</span>
+            <span>Solicitar Relator Externo Especializado</span>
             {solicitudes.length > 0 && (
               <span className="ml-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full text-[10px] font-mono">
                 {solicitudes.length} sol.

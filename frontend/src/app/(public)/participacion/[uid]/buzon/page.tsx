@@ -2,18 +2,31 @@
 
 import { useState, useEffect, Suspense } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
+import { getApiUrl } from '../../../../utils/api';
+import { formatearRutChileno, validarRutChileno } from '../../../../utils/rut';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
-
-type CanalType = 'SUGERENCIA' | 'DENUNCIA_KARIN';
+type CanalType = 'SUGERENCIA' | 'DENUNCIA_KARIN' | 'SEGUIMIENTO_KARIN';
 type FormState = 'idle' | 'submitting' | 'success' | 'error';
 
 interface EmpresaItem {
   id: number;
   razon_social: string;
   nombre_fantasia: string;
-  rut: string;
-  centros_trabajo: { id: number; nombre: string; direccion: string }[];
+  rut?: string;
+  es_demo_fundador?: boolean;
+  centros_trabajo: { id: number; nombre: string; direccion?: string }[];
+}
+
+interface SeguimientoKarinInfo {
+  codigo_seguimiento: string;
+  estado_tramite: string;
+  estado_tramite_display: string;
+  fecha_hora_ingreso: string;
+  plazo_limite_derivacion_dt: string | null;
+  medidas_resguardo_aplicadas: boolean;
+  derivada_inspeccion_trabajo: boolean;
+  derivada_mutualidad: boolean;
+  atencion_psicologica_ofrecida: boolean;
 }
 
 function BuzonPublicoContent() {
@@ -51,7 +64,13 @@ function BuzonPublicoContent() {
   // Estados de carga y feedback
   const [formState, setFormState] = useState<FormState>('idle');
   const [errorMsg, setErrorMsg] = useState('');
-  const [successInfo, setSuccessInfo] = useState<{ uuid: string; tipo: string } | null>(null);
+  const [successInfo, setSuccessInfo] = useState<{ uuid: string; codigo?: string; tipo: string } | null>(null);
+
+  // Consulta pública Zero-PII de seguimiento Ley Karin
+  const [codigoBusqueda, setCodigoBusqueda] = useState('');
+  const [consultandoKarin, setConsultandoKarin] = useState(false);
+  const [resultadoKarin, setResultadoKarin] = useState<SeguimientoKarinInfo | null>(null);
+  const [errorSeguimiento, setErrorSeguimiento] = useState<string | null>(null);
 
   // Cargar lista de empresas y centros de trabajo del prevencionista (Aislada por tenant)
   useEffect(() => {
@@ -59,7 +78,7 @@ function BuzonPublicoContent() {
     const fetchEmpresas = async () => {
       try {
         const query = empresaParam ? `?empresa=${encodeURIComponent(empresaParam)}` : '';
-        const res = await fetch(`${API_URL}/publico/${uid}/empresas/${query}`);
+        const res = await fetch(getApiUrl(`/api/publico/${uid}/empresas/${query}`));
         if (res.ok) {
           const data: EmpresaItem[] = await res.json();
           setEmpresas(data);
@@ -105,6 +124,12 @@ function BuzonPublicoContent() {
           setFormState('error');
           return;
         }
+        const validRut = validarRutChileno(rutDenunciante);
+        if (!validRut.valido) {
+          setErrorMsg(validRut.error || 'El RUT ingresado no es válido.');
+          setFormState('error');
+          return;
+        }
         if (!nombreDenunciado.trim() || !descripcionHechos.trim()) {
           setErrorMsg('Por favor indica el nombre de la persona denunciada y la descripción de los hechos.');
           setFormState('error');
@@ -116,7 +141,7 @@ function BuzonPublicoContent() {
           empresa: selectedEmpresaId ? Number(selectedEmpresaId) : undefined,
           centro_trabajo: selectedCentroId ? Number(selectedCentroId) : undefined,
           tipo_afectacion: tipoAfectacion,
-          rut_denunciante: rutDenunciante.trim(),
+          rut_denunciante: validRut.formateado,
           nombre_denunciante: nombreDenunciante.trim(),
           correo_denunciante: correoDenunciante.trim(),
           telefono_denunciante: telefonoDenunciante.trim(),
@@ -149,7 +174,7 @@ function BuzonPublicoContent() {
         };
       }
 
-      const res = await fetch(`${API_URL}/publico/${uid}/buzon/`, {
+      const res = await fetch(getApiUrl(`/api/publico/${uid}/buzon/`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -158,7 +183,12 @@ function BuzonPublicoContent() {
       const data = await res.json();
 
       if (res.ok) {
-        setSuccessInfo({ uuid: data.uuid, tipo: data.tipo || canal });
+        const yearNow = new Date().getFullYear();
+        const shortHex = data.uuid ? String(data.uuid).slice(0, 8).toUpperCase() : '';
+        const cod =
+          data.codigo_seguimiento ||
+          (canal === 'DENUNCIA_KARIN' && shortHex ? `KARIN-${yearNow}-${shortHex}` : undefined);
+        setSuccessInfo({ uuid: data.uuid, codigo: cod, tipo: data.tipo || canal });
         setFormState('success');
       } else {
         const errorText =
@@ -195,9 +225,17 @@ function BuzonPublicoContent() {
               : 'Tu sugerencia de mejora ha sido transmitida de forma segura al prevencionista de tu empresa.'}
           </p>
 
-          {successInfo?.uuid && (
-            <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-xs font-mono text-slate-400">
-              Comprobante Seguro: <span className="text-amber-400">{successInfo.uuid}</span>
+          {(successInfo?.codigo || successInfo?.uuid) && (
+            <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 text-xs font-mono text-slate-300 space-y-1">
+              {successInfo.codigo && (
+                <div>
+                  Código de Seguimiento Ley Karin:{" "}
+                  <span className="text-amber-400 font-bold text-sm">{successInfo.codigo}</span>
+                </div>
+              )}
+              <div className="text-[11px] text-slate-500">
+                UUID Comprobante: <span className="text-slate-300">{successInfo.uuid}</span>
+              </div>
             </div>
           )}
 
@@ -221,12 +259,19 @@ function BuzonPublicoContent() {
           </p>
         </div>
 
-        {/* Selector de Canal: Sugerencia vs Denuncia Ley Karin */}
-        <div className="grid grid-cols-2 gap-3 p-1.5 bg-slate-950 rounded-2xl border border-slate-800">
+        {/* Sello visible cuando la empresa pertenece a un usuario en Plan Fundador (Modo Demo) */}
+        {empresas[0]?.es_demo_fundador && (
+          <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs text-center font-semibold">
+            🧪 <strong>Entorno Demo Fundador:</strong> Este canal está operando en modo de evaluación y pruebas técnicas de la plataforma.
+          </div>
+        )}
+
+        {/* Selector de Canal: Sugerencia vs Denuncia Ley Karin vs Seguimiento */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-1.5 bg-slate-950 rounded-2xl border border-slate-800">
           <button
             type="button"
             onClick={() => setCanal('SUGERENCIA')}
-            className={`py-3 px-4 rounded-xl text-xs md:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            className={`py-3 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               canal === 'SUGERENCIA'
                 ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/30'
                 : 'text-slate-400 hover:text-white'
@@ -239,7 +284,7 @@ function BuzonPublicoContent() {
           <button
             type="button"
             onClick={() => setCanal('DENUNCIA_KARIN')}
-            className={`py-3 px-4 rounded-xl text-xs md:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            className={`py-3 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               canal === 'DENUNCIA_KARIN'
                 ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/30'
                 : 'text-slate-400 hover:text-white'
@@ -247,6 +292,19 @@ function BuzonPublicoContent() {
           >
             <span>⚖️</span>
             <span>Denuncia Ley Karin</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCanal('SEGUIMIENTO_KARIN')}
+            className={`py-3 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              canal === 'SEGUIMIENTO_KARIN'
+                ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <span>🔎</span>
+            <span>Consultar Estado</span>
           </button>
         </div>
 
@@ -289,6 +347,94 @@ function BuzonPublicoContent() {
           </div>
         )}
 
+        {canal === 'SEGUIMIENTO_KARIN' ? (
+          <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-5 space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-extrabold text-white">
+                🔎 Consulta Confidencial de Estado Ley Karin (Zero-PII)
+              </h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Ingresa tu código de seguimiento (ej. <code>KARIN-2026-A1B2C3D4</code>) o UUID de comprobante.
+                Por mandato de confidencialidad no se exhiben nombres, RUTs ni relatos.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                type="text"
+                value={codigoBusqueda}
+                onChange={(e) => setCodigoBusqueda(e.target.value)}
+                placeholder="Ej. KARIN-2026-XXXXXXXX"
+                className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-indigo-500"
+              />
+              <button
+                type="button"
+                disabled={consultandoKarin || !codigoBusqueda.trim()}
+                onClick={async () => {
+                  setConsultandoKarin(true);
+                  setErrorSeguimiento(null);
+                  setResultadoKarin(null);
+                  try {
+                    const resSeg = await fetch(
+                      getApiUrl(`/api/publico/ley-karin/seguimiento/${encodeURIComponent(codigoBusqueda.trim())}/`)
+                    );
+                    const dataSeg = await resSeg.json();
+                    if (!resSeg.ok) {
+                      throw new Error(dataSeg.error || 'Código no encontrado.');
+                    }
+                    setResultadoKarin(dataSeg);
+                  } catch (err: unknown) {
+                    setErrorSeguimiento(
+                      err instanceof Error ? err.message : 'No fue posible consultar el código.'
+                    );
+                  } finally {
+                    setConsultandoKarin(false);
+                  }
+                }}
+                className="px-5 py-2.5 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-50 cursor-pointer"
+              >
+                {consultandoKarin ? 'Consultando...' : 'Consultar Estado'}
+              </button>
+            </div>
+
+            {errorSeguimiento && (
+              <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold">
+                ⚠️ {errorSeguimiento}
+              </div>
+            )}
+
+            {resultadoKarin && (
+              <div className="p-4 rounded-xl bg-slate-900 border border-indigo-500/40 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                  <span className="font-mono font-bold text-indigo-300">
+                    {resultadoKarin.codigo_seguimiento}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    {resultadoKarin.estado_tramite_display}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-300">
+                  <div>
+                    <span className="text-slate-500 block text-[11px]">Medidas de Resguardo (72h):</span>
+                    <strong>{resultadoKarin.medidas_resguardo_aplicadas ? '✓ Aplicadas' : 'En gestión'}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[11px]">Derivación Inspección del Trabajo:</span>
+                    <strong>{resultadoKarin.derivada_inspeccion_trabajo ? '✓ Derivada a DT' : 'No derivada'}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[11px]">Notificación Mutualidad (Anexo 67):</span>
+                    <strong>{resultadoKarin.derivada_mutualidad ? '✓ Notificada' : 'Pendiente'}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[11px]">Atención Psicológica Temprana:</span>
+                    <strong>{resultadoKarin.atencion_psicologica_ofrecida ? '✓ Ofrecida' : 'Pendiente'}</strong>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-5">
           {canal === 'DENUNCIA_KARIN' ? (
             /* ══════ FORMULARIO LEY KARIN ══════ */
@@ -346,9 +492,9 @@ function BuzonPublicoContent() {
                       type="text"
                       required
                       value={rutDenunciante}
-                      onChange={e => setRutDenunciante(e.target.value)}
+                      onChange={e => setRutDenunciante(formatearRutChileno(e.target.value))}
                       placeholder="12.345.678-5"
-                      className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-rose-500"
+                      className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs font-mono text-slate-200 placeholder-slate-600 focus:outline-none focus:border-rose-500"
                     />
                   </div>
                   <div>
@@ -606,6 +752,7 @@ function BuzonPublicoContent() {
               : '📬 Enviar Sugerencia Laboral'}
           </button>
         </form>
+        )}
       </div>
     </div>
   );

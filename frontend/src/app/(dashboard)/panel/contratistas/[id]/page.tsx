@@ -44,6 +44,7 @@ interface Contratista {
   documentos: Documento[];
   trabajadores: Trabajador[];
   estado_cumplimiento: string;
+  documentos_criticos_faltantes?: string[];
 }
 
 const TIPO_DOC_LABEL: Record<string, string> = {
@@ -354,17 +355,37 @@ export default function ContratistaDetailPage({ params }: { params: Promise<{ id
           </span>
           <span style={{
             ...(contratista.estado_cumplimiento === "AL_DIA" ? s.badgeGreen :
-                contratista.estado_cumplimiento === "POR_VENCER" ? s.badgeYellow :
+                contratista.estado_cumplimiento === "POR_VENCER" || contratista.estado_cumplimiento === "INCOMPLETO" ? s.badgeYellow :
                 contratista.estado_cumplimiento === "CRITICO" ? s.badgeRed : s.badgeGray),
             fontSize: "13px",
             padding: "6px 14px"
           }}>
-            {contratista.estado_cumplimiento === "AL_DIA" ? "Al Día" :
-             contratista.estado_cumplimiento === "POR_VENCER" ? "Por Vencer" :
-             contratista.estado_cumplimiento === "CRITICO" ? "Crítico" : "Sin Docs"}
+            {contratista.estado_cumplimiento === "AL_DIA" ? "🟢 Al Día (F30 + F30-1 + ODI)" :
+             contratista.estado_cumplimiento === "INCOMPLETO" ? `🟠 Doc. Incompleta (Falta ${(contratista.documentos_criticos_faltantes || []).join(", ")})` :
+             contratista.estado_cumplimiento === "POR_VENCER" ? "🟡 Por Vencer" :
+             contratista.estado_cumplimiento === "CRITICO" ? "🔴 Crítico (Vencido)" : "⚪ Sin Docs"}
           </span>
         </div>
       </div>
+
+      {contratista.documentos_criticos_faltantes && contratista.documentos_criticos_faltantes.length > 0 && (
+        <div
+          style={{
+            marginBottom: "18px",
+            padding: "12px 16px",
+            borderRadius: "12px",
+            background: "rgba(245, 158, 11, 0.12)",
+            border: "1px solid rgba(245, 158, 11, 0.35)",
+            color: "#fcd34d",
+            fontSize: "12px",
+          }}
+        >
+          ⚠️ <strong>Requisito Ley N° 20.123 / D.S. N° 76 y D.S. N° 44:</strong> Para obtener semáforo{" "}
+          <strong>🟢 Al Día</strong>, debes cargar vigentes los 3 documentos críticos mínimos:{" "}
+          <strong>F30</strong>, <strong>F30-1</strong> y <strong>ODI</strong>. Pendientes actuales:{" "}
+          <strong>{contratista.documentos_criticos_faltantes.join(", ")}</strong>.
+        </div>
+      )}
 
       {/* Tabs */}
       <div style={s.tabsContainer}>

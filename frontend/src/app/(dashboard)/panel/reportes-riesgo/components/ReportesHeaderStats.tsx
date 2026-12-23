@@ -7,6 +7,7 @@ interface ReportesHeaderStatsProps {
   onOpenPlantillas: () => void;
   onOpenInforme: () => void;
   onOpenCrear: () => void;
+  onOpenQr?: () => void;
   onFilterVencidos: () => void;
 }
 
@@ -15,6 +16,7 @@ export function ReportesHeaderStats({
   onOpenPlantillas,
   onOpenInforme,
   onOpenCrear,
+  onOpenQr,
   onFilterVencidos,
 }: ReportesHeaderStatsProps) {
   return (
@@ -40,6 +42,16 @@ export function ReportesHeaderStats({
 
         {/* Acciones principales */}
         <div className="flex flex-wrap gap-2.5 w-full lg:w-auto">
+          {onOpenQr && (
+            <button
+              onClick={onOpenQr}
+              className="flex-1 sm:flex-none bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-bold py-2.5 px-4 rounded-xl text-xs border border-amber-500/40 shadow-sm transition-all flex items-center justify-center space-x-2 cursor-pointer"
+              title="Mostrar e imprimir código QR para que trabajadores reporten riesgos desde terreno"
+            >
+              <span>📱</span>
+              <span>QR Reportes Terreno</span>
+            </button>
+          )}
           <button
             onClick={onOpenPlantillas}
             className="flex-1 sm:flex-none bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-2.5 px-4 rounded-xl text-xs border border-slate-700 shadow-sm transition-all hover:scale-[1.02] flex items-center justify-center space-x-2 cursor-pointer"

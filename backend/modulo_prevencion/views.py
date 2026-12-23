@@ -22,7 +22,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from .models import (
-    PlantillaMaestra, DocumentoUsuario, Noticia, MensajeContacto, Servicio, Plan, Suscripcion, ContadorDescargas,
+    PlantillaMaestra, DocumentoUsuario, Noticia, MensajeContacto, Servicio, Plan, Suscripcion, TransaccionPago, ContadorDescargas,
     ReporteRiesgo, PlantillaInspeccion, Inspeccion, InvestigacionAccidente,
     TemaCapacitacion, RegistroCapacitacion, SugerenciaConsulta,
     Contratista, DocumentoContratista, TrabajadorSubcontratado,
@@ -2816,6 +2816,13 @@ class PublicoEmpresasListView(APIView):
             )
 
         usuarios_grupo = get_usuarios_grupo(prevencionista)
+        owner = prevencionista.cuenta_padre if getattr(prevencionista, 'cuenta_padre_id', None) else prevencionista
+        sub_owner = obtener_suscripcion_efectiva(owner)
+        es_demo_fundador = bool(
+            sub_owner
+            and sub_owner.plan
+            and (sub_owner.plan.modo_sst == Plan.MODO_DEMO_FUNDADOR or sub_owner.plan.es_plan_fundador)
+        )
         empresas = Empresa.objects.filter(
             prevencionista__in=usuarios_grupo,
             activo=True,
@@ -2829,6 +2836,7 @@ class PublicoEmpresasListView(APIView):
                 'id': emp.id,
                 'razon_social': emp.razon_social,
                 'nombre_fantasia': emp.nombre_fantasia or emp.razon_social,
+                'es_demo_fundador': es_demo_fundador,
                 'centros_trabajo': centros
             })
         return Response(res, status=status.HTTP_200_OK)
@@ -2946,6 +2954,7 @@ class ContratistaViewSet(viewsets.ModelViewSet):
         contratistas_al_dia = 0
         contratistas_por_vencer = 0
         contratistas_criticos = 0
+        contratistas_incompletos = 0
         contratistas_sin_docs = 0
 
         for con in queryset:
@@ -2956,6 +2965,8 @@ class ContratistaViewSet(viewsets.ModelViewSet):
                 contratistas_por_vencer += 1
             elif estado == 'CRITICO':
                 contratistas_criticos += 1
+            elif estado == 'INCOMPLETO':
+                contratistas_incompletos += 1
             elif estado == 'SIN_DOCUMENTOS':
                 contratistas_sin_docs += 1
 
@@ -2986,6 +2997,7 @@ class ContratistaViewSet(viewsets.ModelViewSet):
             'contratistas_al_dia': contratistas_al_dia,
             'contratistas_por_vencer': contratistas_por_vencer,
             'contratistas_criticos': contratistas_criticos,
+            'contratistas_incompletos': contratistas_incompletos,
             'contratistas_sin_docs': contratistas_sin_docs,
             'total_documentos': total_docs,
             'documentos_vencidos': docs_vencidos,
@@ -3411,6 +3423,60 @@ class DenunciaLeyKarinViewSet(viewsets.ModelViewSet):
             accion="DERIVACION_MUTUALIDAD_ANEXO67"
         )
 
+        return Response(DenunciaLeyKarinSerializer(denuncia).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post', 'patch'], url_path='iniciar-investigacion-interna')
+    def iniciar_investigacion_interna(self, request, pk=None):
+        """
+        Pasa la denuncia a estado INVESTIGACION_INTERNA dejando constancia auditable
+        del investigador designado o resolución de apertura (plazo legal 30 días).
+        """
+        denuncia = self.get_object()
+        nota_apertura = str(request.data.get('nota_investigacion') or '').strip()
+        if nota_apertura:
+            actual = (denuncia.medidas_resguardo_detalle or '').strip()
+            prefijo = f"{actual}\n\n" if actual else ""
+            denuncia.medidas_resguardo_detalle = (
+                f"{prefijo}[Investigación Interna {timezone.localdate()}]: {nota_apertura}"
+            )
+        denuncia.estado_tramite = DenunciaLeyKarin.ESTADO_INVESTIGACION_INTERNA
+        denuncia.save()
+
+        AuditLogAccesoDenuncia.objects.create(
+            denuncia=denuncia,
+            usuario=request.user,
+            ip_origen=get_client_ip(request),
+            accion="INICIO_INVESTIGACION_INTERNA",
+        )
+        return Response(DenunciaLeyKarinSerializer(denuncia).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post', 'patch'], url_path='finalizar-denuncia')
+    def finalizar_denuncia(self, request, pk=None):
+        """
+        Cierra formalmente el expediente en estado FINALIZADA registrando resumen de dictamen
+        y trazabilidad inmutable en AuditLogAccesoDenuncia.
+        """
+        denuncia = self.get_object()
+        conclusion = str(request.data.get('conclusion_cierre') or '').strip()
+        if not conclusion:
+            return Response(
+                {"error": "Debes registrar la resolución o conclusión de cierre del procedimiento."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        actual = (denuncia.medidas_resguardo_detalle or '').strip()
+        prefijo = f"{actual}\n\n" if actual else ""
+        denuncia.medidas_resguardo_detalle = (
+            f"{prefijo}[Cierre y Resolución {timezone.localdate()}]: {conclusion}"
+        )
+        denuncia.estado_tramite = DenunciaLeyKarin.ESTADO_FINALIZADA
+        denuncia.save()
+
+        AuditLogAccesoDenuncia.objects.create(
+            denuncia=denuncia,
+            usuario=request.user,
+            ip_origen=get_client_ip(request),
+            accion="CIERRE_EXPEDIENTE_FINALIZADA",
+        )
         return Response(DenunciaLeyKarinSerializer(denuncia).data, status=status.HTTP_200_OK)
 
 
@@ -5184,6 +5250,203 @@ class GestionAsientoDetalleView(APIView):
             {"message": f"El asiento de {asiento.username} fue desvinculado y el cupo quedó disponible para tu equipo."},
             status=status.HTTP_200_OK,
         )
+
+
+class PublicoLeyKarinSeguimientoView(APIView):
+    """
+    Consulta pública Zero-PII de estado procesal de una denuncia Ley Karin mediante su
+    código de seguimiento (`KARIN-YYYY-XXXXXXXX`) o UUID completo.
+    Jamás expone nombres, RUTs, correos, relatos ni datos identificatorios (Art. 211-B CT y Ley 21.719).
+    """
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [AnonRateThrottle, ScopedRateThrottle]
+    throttle_scope = 'public_qr'
+
+    def get(self, request, codigo: str):
+        raw = (codigo or '').strip().upper()
+        if not raw:
+            return Response({"error": "Debes ingresar un código de seguimiento válido."}, status=status.HTTP_400_BAD_REQUEST)
+
+        denuncia = None
+        # Caso 1: UUID completo
+        try:
+            parsed_uuid = uuid.UUID(raw)
+            denuncia = DenunciaLeyKarin.objects.filter(uuid=parsed_uuid).first()
+        except (ValueError, AttributeError):
+            denuncia = None
+
+        # Caso 2: Formato KARIN-YYYY-XXXXXXXX
+        if denuncia is None and raw.startswith('KARIN-'):
+            partes = raw.split('-')
+            if len(partes) == 3 and len(partes[2]) == 8:
+                prefijo_hex = partes[2].lower()
+                candidatas = DenunciaLeyKarin.objects.filter(uuid__istartswith=prefijo_hex)[:5]
+                for cand in candidatas:
+                    if cand.codigo_seguimiento.upper() == raw:
+                        denuncia = cand
+                        break
+
+        if denuncia is None:
+            return Response(
+                {"error": "No se encontró un expediente con ese código de seguimiento. Verifica los caracteres ingresados."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        return Response(
+            {
+                "codigo_seguimiento": denuncia.codigo_seguimiento,
+                "estado_tramite": denuncia.estado_tramite,
+                "estado_tramite_display": denuncia.get_estado_tramite_display(),
+                "fecha_hora_ingreso": denuncia.fecha_hora_ingreso,
+                "plazo_limite_derivacion_dt": denuncia.plazo_limite_derivacion_dt,
+                "medidas_resguardo_aplicadas": bool(denuncia.medidas_resguardo_detalle),
+                "derivada_inspeccion_trabajo": bool(denuncia.derivada_inspeccion_trabajo),
+                "derivada_mutualidad": bool(denuncia.derivada_mutualidad),
+                "atencion_psicologica_ofrecida": bool(denuncia.atencion_psicologica_ofrecida),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class AdminPlataformaMetricasView(APIView):
+    """
+    Telemetría real de base de datos para los paneles internos de Moderación (`is_staff`)
+    y Superadministración (`is_superuser`), eliminando por completo cifras simuladas.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from django.db import connection
+
+        user: Any = request.user
+        if not (user.is_staff or user.is_superuser):
+            return Response(
+                {"error": "Acceso restringido al equipo de administración y moderación."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        ahora = timezone.now()
+        hace_30d = ahora - timezone.timedelta(days=30)
+
+        ultimas_plantillas = [
+            {
+                "id": pm.id,
+                "nombre": pm.nombre,
+                "tipo_archivo": pm.tipo_archivo,
+                "rubro": pm.rubro,
+                "categoria": pm.categoria,
+                "descargas_totales": pm.descargas_totales,
+            }
+            for pm in PlantillaMaestra.objects.order_by('-id')[:6]
+        ]
+
+        ultimas_noticias = [
+            {
+                "id": n.id,
+                "titulo": n.titulo,
+                "categoria": n.categoria,
+                "estado": n.estado,
+                "autor_name": n.autor.username if n.autor else "Equipo Editorial",
+                "fecha_publicacion": n.fecha_publicacion,
+            }
+            for n in Noticia.objects.select_related('autor').order_by('-fecha_publicacion')[:6]
+        ]
+
+        ultimos_feedbacks = [
+            {
+                "id": fb.id,
+                "usuario_username": fb.usuario.username,
+                "modulo_ruta": fb.modulo_ruta,
+                "tipo_display": fb.get_tipo_display(),
+                "prioridad_percibida": fb.prioridad_percibida,
+                "mensaje": fb.mensaje,
+                "estado": fb.estado,
+                "estado_display": fb.get_estado_display(),
+                "fecha_creacion": fb.fecha_creacion,
+            }
+            for fb in FeedbackFundador.objects.select_related('usuario').order_by('-fecha_creacion')[:6]
+        ]
+
+        payload: dict[str, Any] = {
+            "contenido": {
+                "total_plantillas": PlantillaMaestra.objects.count(),
+                "ultimas_plantillas": ultimas_plantillas,
+                "noticias_publicadas": Noticia.objects.filter(estado='PUBLICADO').count(),
+                "noticias_borrador": Noticia.objects.exclude(estado='PUBLICADO').count(),
+                "ultimas_noticias": ultimas_noticias,
+                "feedbacks_fundador_total": FeedbackFundador.objects.count(),
+                "feedbacks_fundador_pendientes": FeedbackFundador.objects.filter(
+                    estado=FeedbackFundador.ESTADO_RECIBIDO
+                ).count(),
+                "ultimos_feedbacks": ultimos_feedbacks,
+                "contactos_sin_leer": MensajeContacto.objects.filter(leido=False).count(),
+                "solicitudes_capacitacion_pendientes": SolicitudCapacitacion.objects.filter(
+                    estado=SolicitudCapacitacion.ESTADO_PENDIENTE
+                ).count(),
+                "solicitudes_arco_pendientes": SolicitudDerechoARCO.objects.filter(
+                    estado__in=[
+                        SolicitudDerechoARCO.ESTADO_PENDIENTE,
+                        SolicitudDerechoARCO.ESTADO_EN_TRAMITE,
+                    ]
+                ).count(),
+            }
+        }
+
+        if user.is_superuser:
+            subs_activas = Suscripcion.objects.filter(estado=Suscripcion.ESTADO_ACTIVA).select_related('plan')
+            mrr_clp = 0
+            por_plan: dict[str, int] = {}
+            subs_pagas = 0
+            for s in subs_activas:
+                if s.fecha_vencimiento and s.fecha_vencimiento < ahora:
+                    continue
+                por_plan[s.plan.nombre] = por_plan.get(s.plan.nombre, 0) + 1
+                precio_p = int(round(float(s.plan.precio)))
+                if precio_p > 0:
+                    subs_pagas += 1
+                    mrr_clp += precio_p
+
+            ingresos_30d = (
+                TransaccionPago.objects.filter(
+                    estado=TransaccionPago.ESTADO_APROBADA,
+                    fecha_confirmacion__gte=hace_30d,
+                ).aggregate(total=Sum('monto_clp'))['total']
+                or 0
+            )
+
+            ultimos_usuarios = []
+            for u in Usuario.objects.order_by('-date_joined')[:10]:
+                sub_u = obtener_suscripcion_efectiva(u)
+                ultimos_usuarios.append({
+                    "id": u.id,
+                    "username": u.username,
+                    "email": u.email,
+                    "is_superuser": u.is_superuser,
+                    "is_staff": u.is_staff,
+                    "tipo_usuario": u.tipo_usuario,
+                    "es_asiento_hijo": bool(u.cuenta_padre_id),
+                    "plan_nombre": sub_u.plan.nombre if sub_u and sub_u.plan else "Sin plan",
+                    "date_joined": u.date_joined,
+                })
+
+            payload["negocio"] = {
+                "mrr_estimado_clp": mrr_clp,
+                "ingresos_aprobados_30d_clp": int(round(float(ingresos_30d))),
+                "total_usuarios": Usuario.objects.count(),
+                "usuarios_activos_30d": Usuario.objects.filter(
+                    Q(last_login__gte=hace_30d) | Q(date_joined__gte=hace_30d)
+                ).count(),
+                "suscripciones_pagas_activas": subs_pagas,
+                "suscripciones_corporativas": Usuario.objects.filter(
+                    tipo_usuario=Usuario.TIPO_CORPORATIVO
+                ).count(),
+                "distribucion_planes": por_plan,
+                "motor_bd": "PostgreSQL" if connection.vendor == "postgresql" else connection.vendor.upper(),
+                "ultimos_usuarios": ultimos_usuarios,
+            }
+
+        return Response(payload, status=status.HTTP_200_OK)
+
 
 
 

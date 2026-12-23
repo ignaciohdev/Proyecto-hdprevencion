@@ -74,6 +74,9 @@ export interface ComiteParitario {
   estado: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "EN_ELECCION";
   estado_display?: string;
   dias_restantes_mandato: number;
+  folio_registro_rel_dt?: string;
+  fecha_registro_rel_dt?: string | null;
+  alerta_plazo_rel_15dias?: string | null;
   miembros?: MiembroCPHS[];
   total_miembros?: number;
   total_actas?: number;
