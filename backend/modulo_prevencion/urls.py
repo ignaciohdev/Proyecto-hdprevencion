@@ -22,6 +22,7 @@ from .views import (
     SolicitudDerechoARCOCreateView, SolicitudDerechoARCOConsultaView, PortabilidadDatosView,
     RectificacionDatosView, SupresionAnonimizacionView, OposicionTratamientoView,
     EjecutarSolicitudARCOView,
+    FeedbackFundadorViewSet, GestionAsientosEquipoView, GestionAsientoDetalleView,
 )
 from .pagos import (
     AstroPayWebhookView,
@@ -65,6 +66,7 @@ router.register(r'matrices-legales', MatrizLegalViewSet, basename='matrizlegal')
 router.register(r'items-matriz-legal', ItemMatrizLegalViewSet, basename='itemmatrizlegal')
 router.register(r'matrices-riesgo-miper', MatrizRiesgoMiperViewSet, basename='matrizriesgomiper')
 router.register(r'items-matriz-riesgo', ItemMatrizRiesgoViewSet, basename='itemmatrizriesgo')
+router.register(r'feedback-fundador', FeedbackFundadorViewSet, basename='feedbackfundador')
 
 
 
@@ -79,6 +81,10 @@ urlpatterns = [
     
     # Endpoint de estadísticas del dashboard
     path('dashboard/stats/', DashboardStatsView.as_view(), name='dashboard_stats'),
+
+    # Portal Real de Administración de Asientos Corporativos (4 y 8 asientos)
+    path('usuarios/asientos/', GestionAsientosEquipoView.as_view(), name='usuarios_asientos'),
+    path('usuarios/asientos/<int:asiento_id>/', GestionAsientoDetalleView.as_view(), name='usuarios_asiento_detalle'),
 
     # Pasarelas de Pago Duales (Mercado Pago Chile + AstroPay) y Webhooks firmados HMAC
     path('pagos/pasarelas/', PasarelasPagoInfoView.as_view(), name='pagos_pasarelas_info'),

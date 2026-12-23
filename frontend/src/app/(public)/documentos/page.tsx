@@ -336,7 +336,7 @@ export default function DocumentosPage() {
 
     if (user?.suscripcion_activa && !user.suscripcion_activa.edicion_nube) {
       setQuotaModalMessage(
-        "La edición interactiva en la nube está disponible desde el Plan Fundador ($10.000/mes). Con tu Plan Gratis puedes descargar directamente los archivos originales dentro de tu cupo de 10 descargas mensuales."
+        "La edición interactiva en la nube está disponible desde el Plan Fundador ($9.990/mes). Con tu Plan Gratis puedes descargar directamente los archivos originales dentro de tu cupo de 10 descargas mensuales."
       );
       return;
     }
@@ -574,7 +574,7 @@ export default function DocumentosPage() {
                 🎁 Acceso Inmediato + Oferta de Lanzamiento (Solo primeros 3 meses)
               </p>
               <h2 className="text-lg md:text-xl font-black">
-                Crea tu cuenta gratis y descarga 10 documentos al mes, o obtén 100 descargas semanales con el Plan Fundador ($10.000/mes)
+                Crea tu cuenta gratis y descarga 10 documentos al mes, o obtén 100 descargas semanales con el Plan Fundador ($9.990/mes)
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -588,7 +588,7 @@ export default function DocumentosPage() {
                 href="/planes"
                 className="bg-slate-950/90 hover:bg-slate-950 text-white font-bold text-xs px-5 py-3 rounded-xl border border-white/20 transition-all"
               >
-                Ver Plan Fundador ($10.000) →
+                Ver Plan Fundador ($9.990) →
               </Link>
             </div>
           </div>
@@ -660,7 +660,7 @@ export default function DocumentosPage() {
                 <div className="mt-4 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
                   <p className="text-xs text-slate-600 dark:text-slate-400">
                     Descarga los formatos directo a tu PC gratis, o pasa al{" "}
-                    <strong>Plan Fundador ($10.000)</strong> para guardar copias en la nube.
+                    <strong>Plan Fundador ($9.990)</strong> para guardar copias en la nube.
                   </p>
                   <Link
                     href="/planes"
@@ -1247,7 +1247,7 @@ export default function DocumentosPage() {
             <div className="flex justify-between items-start gap-3">
               <div>
                 <span className="text-xs font-extrabold uppercase tracking-wider text-orange-600">
-                  🌟 Oferta Plan Fundador ($10.000/mes)
+                  🌟 Oferta Plan Fundador ($9.990/mes)
                 </span>
                 <h3 className="text-xl font-black text-slate-900 dark:text-white mt-1">
                   Amplía tu capacidad de descarga

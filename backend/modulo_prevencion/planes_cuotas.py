@@ -93,7 +93,7 @@ def obtener_catalogo_planes_oficiales() -> list[dict[str, Any]]:
             'codigo': 'fundador',
             'nombre': 'Plan Fundador',
             'descripcion_corta': 'Oferta exclusiva primeros 3 meses: 100 descargas semanales + acceso Demo Beta a módulos SST con voz directa en mejoras.',
-            'precio': 10000.00,
+            'precio': 9990.00,
             'periodo_descargas': Plan.PERIODO_SEMANAL,
             'limite_semanal': 100,
             'modo_sst': Plan.MODO_DEMO_FUNDADOR,
@@ -513,11 +513,11 @@ def verificar_cuota_sst(
             detail={
                 "detail": (
                     f"Estás explorando este módulo en Modo Vitrina ({plan.nombre}). "
-                    "Adquiere el Plan Fundador ($10.000/mes) o un plan superior para habilitar la operación."
+                    "Adquiere el Plan Fundador ($9.990/mes) o un plan superior para habilitar la operación."
                 ),
                 "error": (
                     f"Función bloqueada en {plan.nombre} (Modo Vitrina). "
-                    "Actualiza al Plan Fundador ($10.000/mes) para activar este módulo."
+                    "Actualiza al Plan Fundador ($9.990/mes) para activar este módulo."
                 ),
                 "code": "MODO_VITRINA_BLOQUEADO",
                 "recurso": recurso,

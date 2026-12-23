@@ -5022,7 +5022,7 @@ class PlanesCuotasYPasarelasTestCase(APITestCase):
         self.assertEqual(res_post_vitrina.status_code, 403)
         self.assertEqual(res_post_vitrina.data.get('code'), 'MODO_VITRINA_BLOQUEADO')
 
-        # 2. Activar Plan Fundador ($10.000): permite hasta 3 empresas y bloquea fotos en hallazgos
+        # 2. Activar Plan Fundador ($9.990): permite hasta 3 empresas y bloquea fotos en hallazgos
         Suscripcion.objects.filter(usuario=self.user).update(estado=Suscripcion.ESTADO_CANCELADA)
         Suscripcion.objects.create(
             usuario=self.user,
@@ -5124,7 +5124,7 @@ class PlanesCuotasYPasarelasTestCase(APITestCase):
                     'id': payment_id,
                     'status': 'approved',
                     'currency_id': 'CLP',
-                    'transaction_amount': 10000,
+                    'transaction_amount': 9990,
                     'external_reference': str(tx_mp.uuid),
                 }
                 ok_res = self.client.post(
@@ -5371,6 +5371,262 @@ class BibliotecaDocumentalEscalabilidadTestCase(APITestCase):
         # Segunda ejecución sobre la misma carpeta -> 0 duplicados (idempotente)
         call_command("importar_documentos", self._tmpdir, stdout=out)
         self.assertEqual(PlantillaMaestra.objects.count(), conteo_previo + 2)
+
+
+class Fase3EmpresasFundadorYAsientosTestCase(APITestCase):
+    """
+    Pruebas integrales de Fase 3:
+    - Canal exclusivo FeedbackFundador (+ exportación ARCO de portabilidad).
+    - Portal real de asientos corporativos (4 asientos en Corporativo y 8 en Enterprise).
+    - Resumen de cartera en DashboardStatsView y CRUD Empresa/Faena/Trabajador.
+    """
+
+    def setUp(self):
+        from .planes_cuotas import asegurar_planes_oficiales
+        from .models import Plan, Suscripcion, ContadorDescargas
+
+        asegurar_planes_oficiales()
+        self.password = "ClaveSegura2026!HD"
+
+        self.plan_gratis = Plan.objects.get(codigo="basico")
+        self.plan_fundador = Plan.objects.get(codigo="fundador")
+        self.plan_corp = Plan.objects.get(codigo="corporativo")
+        self.plan_ent = Plan.objects.get(codigo="enterprise")
+
+        self.user_gratis = Usuario.objects.create_user(
+            username="u_gratis_f3",
+            email="u_gratis_f3@test.cl",
+            password=self.password,
+        )
+        ContadorDescargas.objects.create(usuario=self.user_gratis)
+        Suscripcion.objects.create(
+            usuario=self.user_gratis,
+            plan=self.plan_gratis,
+            estado=Suscripcion.ESTADO_ACTIVA,
+            fecha_inicio=timezone.now(),
+        )
+
+        self.user_fundador = Usuario.objects.create_user(
+            username="u_fundador_f3",
+            email="u_fundador_f3@test.cl",
+            password=self.password,
+        )
+        ContadorDescargas.objects.create(usuario=self.user_fundador)
+        Suscripcion.objects.create(
+            usuario=self.user_fundador,
+            plan=self.plan_fundador,
+            estado=Suscripcion.ESTADO_ACTIVA,
+            fecha_inicio=timezone.now(),
+            fecha_vencimiento=timezone.now() + timezone.timedelta(days=30),
+        )
+
+        self.user_corp = Usuario.objects.create_user(
+            username="u_corp_f3",
+            email="u_corp_f3@test.cl",
+            password=self.password,
+            tipo_usuario=Usuario.TIPO_CORPORATIVO,
+        )
+        ContadorDescargas.objects.create(usuario=self.user_corp)
+        Suscripcion.objects.create(
+            usuario=self.user_corp,
+            plan=self.plan_corp,
+            estado=Suscripcion.ESTADO_ACTIVA,
+            fecha_inicio=timezone.now(),
+            fecha_vencimiento=timezone.now() + timezone.timedelta(days=30),
+        )
+
+    def _auth_headers(self, username: str) -> dict:
+        res = self.client.post(
+            "/api/auth/login/",
+            {"username": username, "password": self.password},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200)
+        return {"HTTP_AUTHORIZATION": f"Bearer {res.json()['access']}"}
+
+    def test_feedback_fundador_exclusividad_y_portabilidad_arco(self):
+        from .arco import exportar_datos_titular
+
+        # 1. Plan Gratis no puede enviar al canal exclusivo de fundadores
+        h_gratis = self._auth_headers("u_gratis_f3")
+        res_denied = self.client.post(
+            "/api/feedback-fundador/",
+            {
+                "modulo_ruta": "/panel/matriz-riesgos",
+                "tipo": "MEJORA_UX",
+                "prioridad_percibida": "ALTA",
+                "mensaje": "Intento desde plan gratis",
+            },
+            format="json",
+            **h_gratis,
+        )
+        self.assertEqual(res_denied.status_code, 403)
+
+        # 2. Plan Fundador sí puede enviar y no puede falsificar estado IMPLEMENTADO
+        h_fund = self._auth_headers("u_fundador_f3")
+        res_ok = self.client.post(
+            "/api/feedback-fundador/",
+            {
+                "modulo_ruta": "/panel/empresas",
+                "tipo": "NUEVA_FUNCION",
+                "prioridad_percibida": "ALTA",
+                "mensaje": "Permitir importación masiva CSV de trabajadores por faena",
+                "estado": "IMPLEMENTADO",
+            },
+            format="json",
+            **h_fund,
+        )
+        self.assertEqual(res_ok.status_code, 201)
+        self.assertEqual(res_ok.json()["estado"], "RECIBIDO")
+
+        # 3. Incluido en exportación ARCO de portabilidad
+        paquete = exportar_datos_titular(usuario=self.user_fundador)
+        self.assertEqual(len(paquete["feedbacks_fundador"]), 1)
+
+    def test_portal_asientos_corporativo_4_y_enterprise_8(self):
+        from .models import Suscripcion
+
+        h_corp = self._auth_headers("u_corp_f3")
+
+        # 1. Resumen inicial Corporativo: 4 asientos totales (1 titular + 3 disponibles)
+        res_get = self.client.get("/api/usuarios/asientos/", **h_corp)
+        self.assertEqual(res_get.status_code, 200)
+        resumen = res_get.json()["resumen"]
+        self.assertTrue(res_get.json()["habilitado"])
+        self.assertEqual(resumen["asientos_totales"], 4)
+        self.assertEqual(resumen["max_asientos_equipo"], 3)
+        self.assertEqual(resumen["asientos_disponibles"], 3)
+
+        # 2. Crear los 3 asientos hijos permitidos
+        creados_ids = []
+        for idx in range(1, 4):
+            r_post = self.client.post(
+                "/api/usuarios/asientos/",
+                {
+                    "username": f"prev_hijo_{idx}",
+                    "email": f"prev_hijo_{idx}@consultora.cl",
+                    "first_name": f"Prevencionista {idx}",
+                    "cargo_rol": "Experto en Terreno",
+                    "password": "ClaveEquipo2026! Segura",
+                },
+                format="json",
+                **h_corp,
+            )
+            self.assertEqual(r_post.status_code, 201, r_post.content)
+            creados_ids.append(r_post.json()["asiento"]["id"])
+
+        # 3. El 4° asiento hijo (5° total) debe ser rechazado con 403 SEAT_LIMIT_REACHED
+        r_exceso = self.client.post(
+            "/api/usuarios/asientos/",
+            {
+                "username": "prev_hijo_4_extra",
+                "email": "prev_hijo_4@consultora.cl",
+                "password": "ClaveEquipo2026! Segura",
+            },
+            format="json",
+            **h_corp,
+        )
+        self.assertEqual(r_exceso.status_code, 403)
+        self.assertEqual(r_exceso.json().get("code"), "SEAT_LIMIT_REACHED")
+
+        # 4. Pausar asiento #1 y liberar asiento #2
+        r_pause = self.client.patch(
+            f"/api/usuarios/asientos/{creados_ids[0]}/",
+            {"is_active": False},
+            format="json",
+            **h_corp,
+        )
+        self.assertEqual(r_pause.status_code, 200)
+        self.assertFalse(r_pause.json()["asiento"]["is_active"])
+
+        r_del = self.client.delete(f"/api/usuarios/asientos/{creados_ids[1]}/", **h_corp)
+        self.assertEqual(r_del.status_code, 200)
+        # El usuario desvinculado sigue existiendo en BD pero sin cuenta_padre
+        ex_hijo = Usuario.objects.get(pk=creados_ids[1])
+        self.assertIsNone(ex_hijo.cuenta_padre_id)
+
+        # 5. Subir a Enterprise (8 asientos -> max_asientos_equipo = 7)
+        Suscripcion.objects.filter(usuario=self.user_corp, estado=Suscripcion.ESTADO_ACTIVA).update(
+            plan=self.plan_ent
+        )
+        res_ent = self.client.get("/api/usuarios/asientos/", **h_corp)
+        self.assertEqual(res_ent.status_code, 200)
+        self.assertEqual(res_ent.json()["resumen"]["asientos_totales"], 8)
+        self.assertEqual(res_ent.json()["resumen"]["max_asientos_equipo"], 7)
+        self.assertTrue(res_ent.json()["resumen"]["descargas_ilimitadas"])
+
+    def test_cartera_empresas_faenas_trabajadores_en_dashboard_stats(self):
+        h_fund = self._auth_headers("u_fundador_f3")
+
+        # Inicialmente 0 empresas -> dispara asistente de onboarding
+        r_stats_0 = self.client.get("/api/dashboard/stats/", **h_fund)
+        self.assertEqual(r_stats_0.status_code, 200)
+        self.assertEqual(r_stats_0.json()["cartera"]["total_empresas"], 0)
+
+        # Crear Empresa + Faena + Trabajador vía endpoints reales
+        r_emp = self.client.post(
+            "/api/empresas/",
+            {
+                "razon_social": "Servicios Mineros Atacama SpA",
+                "rut": "76.111.222-3",
+                "mutualidad": "ACHS",
+            },
+            format="json",
+            **h_fund,
+        )
+        if r_emp.status_code == 400 and "rut" in r_emp.json():
+            # Usar RUT Módulo 11 exacto 12.345.678-5
+            r_emp = self.client.post(
+                "/api/empresas/",
+                {
+                    "razon_social": "Servicios Mineros Atacama SpA",
+                    "rut": "12.345.678-5",
+                    "mutualidad": "ACHS",
+                },
+                format="json",
+                **h_fund,
+            )
+        self.assertEqual(r_emp.status_code, 201, r_emp.content)
+        emp_id = r_emp.json()["id"]
+
+        r_cen = self.client.post(
+            "/api/centros-trabajo/",
+            {
+                "empresa": emp_id,
+                "nombre": "Faena Copiapó Norte",
+                "direccion": "Ruta 5 Norte Km 812",
+                "comuna": "Copiapó",
+                "region": "Atacama",
+                "es_casa_matriz": True,
+            },
+            format="json",
+            **h_fund,
+        )
+        self.assertEqual(r_cen.status_code, 201, r_cen.content)
+        cen_id = r_cen.json()["id"]
+
+        r_trab = self.client.post(
+            "/api/trabajadores/",
+            {
+                "empresa": emp_id,
+                "centro_trabajo": cen_id,
+                "rut": "11.111.111-1",
+                "nombres": "Roberto",
+                "apellidos": "Muñoz Tapia",
+                "cargo": "Supervisor Eléctrico",
+                "estado": "ACTIVO",
+            },
+            format="json",
+            **h_fund,
+        )
+        self.assertEqual(r_trab.status_code, 201, r_trab.content)
+
+        r_stats_1 = self.client.get("/api/dashboard/stats/", **h_fund)
+        self.assertEqual(r_stats_1.status_code, 200)
+        self.assertEqual(r_stats_1.json()["cartera"]["total_empresas"], 1)
+        self.assertEqual(r_stats_1.json()["cartera"]["total_faenas"], 1)
+        self.assertEqual(r_stats_1.json()["cartera"]["total_trabajadores"], 1)
+
 
 
 

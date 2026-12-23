@@ -26,7 +26,8 @@ from .models import (
     EntregaEPP,
     RequisitoLegalBase, MatrizLegal, ItemMatrizLegal,
     MatrizRiesgoMiper, ItemMatrizRiesgo,
-    SolicitudDerechoARCO, RegistroConsentimiento
+    SolicitudDerechoARCO, RegistroConsentimiento,
+    FeedbackFundador
 )
 
 Usuario = get_user_model()
@@ -57,13 +58,14 @@ class UsuarioSerializer(serializers.ModelSerializer):
     class Meta:
         model = Usuario
         fields = (
-            'id', 'uuid', 'username', 'email', 'tipo_usuario', 'cuenta_padre',
+            'id', 'uuid', 'username', 'email', 'first_name', 'last_name',
+            'is_superuser', 'is_staff', 'tipo_usuario', 'cuenta_padre',
             'suscripcion_activa', 'contador_descargas', 'foto_perfil',
             'mfa_enabled', 'mfa_obligatorio', 'mfa_setup_required',
             'mfa_enrolled_at', 'mfa_backup_codes_remaining', 'marketing_novedades'
         )
         read_only_fields = (
-            'id', 'uuid', 'tipo_usuario', 'cuenta_padre',
+            'id', 'uuid', 'is_superuser', 'is_staff', 'tipo_usuario', 'cuenta_padre',
             'mfa_enabled', 'mfa_enrolled_at'
         )
 
@@ -1196,6 +1198,47 @@ class SolicitudDerechoARCOStatusSerializer(serializers.ModelSerializer):
             'aviso_apdp_rechazo_bloqueo', 'fecha_resolucion'
         )
         read_only_fields = fields
+
+
+class FeedbackFundadorSerializer(serializers.ModelSerializer):
+    usuario_username = serializers.CharField(source='usuario.username', read_only=True)
+    usuario_email = serializers.CharField(source='usuario.email', read_only=True)
+    tipo_display = serializers.CharField(source='get_tipo_display', read_only=True)
+    prioridad_display = serializers.CharField(source='get_prioridad_percibida_display', read_only=True)
+    estado_display = serializers.CharField(source='get_estado_display', read_only=True)
+
+    class Meta:
+        model = FeedbackFundador
+        fields = (
+            'id', 'usuario', 'usuario_username', 'usuario_email',
+            'modulo_ruta', 'tipo', 'tipo_display',
+            'prioridad_percibida', 'prioridad_display',
+            'mensaje', 'estado', 'estado_display',
+            'respuesta_equipo', 'fecha_creacion'
+        )
+        read_only_fields = ('id', 'usuario', 'fecha_creacion')
+
+
+class AsientoEquipoSerializer(serializers.ModelSerializer):
+    rol_etiqueta = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Usuario
+        fields = (
+            'id', 'uuid', 'username', 'email', 'first_name', 'last_name',
+            'rol_etiqueta', 'is_active', 'mfa_enabled', 'last_login', 'date_joined'
+        )
+        read_only_fields = ('id', 'uuid', 'mfa_enabled', 'last_login', 'date_joined')
+
+    def get_rol_etiqueta(self, obj):
+        if obj.last_name and obj.first_name:
+            return f"{obj.first_name} — {obj.last_name}"
+        if obj.last_name:
+            return obj.last_name
+        if obj.first_name:
+            return obj.first_name
+        return "Prevencionista Asociado"
+
 
 
 

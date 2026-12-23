@@ -3,6 +3,7 @@
 import { useEffect, useState, use, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { authFetch, getApiUrl } from "../../../../utils/api";
+import { useAuth } from "../../../../hooks/useAuth";
 
 interface Trabajador {
   id: number;
@@ -71,6 +72,11 @@ export default function ContratistaDetailPage({ params }: { params: Promise<{ id
   const [contratista, setContratista] = useState<Contratista | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const { user } = useAuth();
+  const pdfsBloqueadosDemo =
+    !user?.is_superuser &&
+    !user?.is_staff &&
+    (user?.suscripcion_activa?.limites?.max_pdfs_contratistas ?? 0) === 0;
 
   // Tabs: "general", "documentos", "trabajadores"
   const [activeTab, setActiveTab] = useState<"general" | "documentos" | "trabajadores">("general");
@@ -746,15 +752,33 @@ export default function ContratistaDetailPage({ params }: { params: Promise<{ id
               </div>
 
               <div style={s.formGroup}>
-                <label style={s.label}>Archivo PDF (Opcional) *</label>
-                <input
-                  type="file"
-                  accept=".pdf"
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                  style={s.input}
-                  id="input-archivo-pdf"
-                />
-                <span style={{ fontSize: "11px", color: "#64748b" }}>Peso máximo recomendado: 10MB</span>
+                <label style={s.label}>Archivo PDF (Opcional)</label>
+                {pdfsBloqueadosDemo ? (
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "10px",
+                      backgroundColor: "rgba(245, 158, 11, 0.12)",
+                      border: "1px solid rgba(245, 158, 11, 0.35)",
+                      color: "#fbbf24",
+                      fontSize: "11px",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    ℹ️ En Modo Demo Fundador puedes registrar el control y vencimientos de documentos F30/F30-1 sin subir archivos PDF al servidor. El respaldo de PDFs en nube se habilita desde el Plan Profesional ($15.990/mes).
+                  </div>
+                ) : (
+                  <>
+                    <input
+                      type="file"
+                      accept=".pdf"
+                      onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                      style={s.input}
+                      id="input-archivo-pdf"
+                    />
+                    <span style={{ fontSize: "11px", color: "#64748b" }}>Peso máximo recomendado: 10MB</span>
+                  </>
+                )}
               </div>
 
               <div style={s.formGroupFull}>

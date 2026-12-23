@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import { useAuth } from "../../../../hooks/useAuth";
 import {
   FormCrearReporte,
   CLASIFICACIONES_PELIGRO,
@@ -22,6 +23,11 @@ export function ModalCrearReporte({
   onSubmit,
   initialValues,
 }: ModalCrearReporteProps) {
+  const { user } = useAuth();
+  const fotosBloqueadasDemo =
+    !user?.is_superuser &&
+    !user?.is_staff &&
+    (user?.suscripcion_activa?.limites?.max_fotos_hallazgos_mes ?? 0) === 0;
   const [form, setForm] = useState<FormCrearReporte>({
     empresa_faena: "",
     area_puesto: "",
@@ -262,31 +268,37 @@ export function ModalCrearReporte({
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase mb-1">
               Evidencia Fotográfica en Terreno
             </label>
-            <div className="flex items-center space-x-3">
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleFotoUpload}
-                className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-orange-50 file:text-orange-700 hover:file:bg-orange-100 dark:file:bg-orange-950 dark:file:text-orange-300 cursor-pointer"
-              />
-              {form.foto_evidencia && (
-                <div className="relative">
-                  <img
-                    src={form.foto_evidencia}
-                    alt="Preview"
-                    className="h-10 w-10 object-cover rounded-lg border border-slate-300"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setForm({ ...form, foto_evidencia: "" })}
-                    className="absolute -top-1.5 -right-1.5 bg-red-600 text-white rounded-full w-4 h-4 text-[10px] flex items-center justify-center cursor-pointer"
-                    title="Quitar foto"
-                  >
-                    ✕
-                  </button>
-                </div>
-              )}
-            </div>
+            {fotosBloqueadasDemo ? (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                ℹ️ <strong>Modo Demo Ligero:</strong> Puedes registrar todos los datos y la matriz P×S del hallazgo sin subir fotografías al servidor. El almacenamiento de fotos en terreno se activa desde el <strong>Plan Profesional ($15.990/mes)</strong>.
+              </div>
+            ) : (
+              <div className="flex items-center space-x-3">
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFotoUpload}
+                  className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-orange-50 file:text-orange-700 hover:file:bg-orange-100 dark:file:bg-orange-950 dark:file:text-orange-300 cursor-pointer"
+                />
+                {form.foto_evidencia && (
+                  <div className="relative">
+                    <img
+                      src={form.foto_evidencia}
+                      alt="Preview"
+                      className="h-10 w-10 object-cover rounded-lg border border-slate-300"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, foto_evidencia: "" })}
+                      className="absolute -top-1.5 -right-1.5 bg-red-600 text-white rounded-full w-4 h-4 text-[10px] flex items-center justify-center cursor-pointer"
+                      title="Quitar foto"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Sección 3: Matriz Cuantitativa P x S */}

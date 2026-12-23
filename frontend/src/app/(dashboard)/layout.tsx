@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "../hooks/useAuth";
+import { FundadorYModoPlanUI } from "../components/FundadorYModoPlanUI";
 
 export default function DashboardLayout({
   children,
@@ -103,19 +104,26 @@ export default function DashboardLayout({
             
             {/* BLOQUE 1: VISTA GENERAL */}
             <div className="space-y-1">
-              <a href="/panel" className={getLinkClasses("/panel")}>
-                <svg className={getIconClasses("/panel")} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <a href="/panel/cliente" className={getLinkClasses("/panel/cliente")}>
+                <svg className={getIconClasses("/panel/cliente")} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
                 </svg>
-                <span>Resumen General</span>
+                <span>Resumen General SST</span>
               </a>
             </div>
 
-            {/* BLOQUE 2: GESTIÓN & MATRICES (D.S. 44) */}
+            {/* BLOQUE 2: GESTIÓN & MATRICES (D.S. N° 44) */}
             <div className="pt-2">
               <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider px-4 pt-3 pb-1">
-                GESTIÓN & MATRICES
+                CARTERA & MATRICES
               </div>
+
+              <a href="/panel/empresas" className={getLinkClasses("/panel/empresas")}>
+                <svg className={getIconClasses("/panel/empresas")} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                </svg>
+                <span>Empresas, Faenas y Nómina</span>
+              </a>
 
               <a href="/panel/matriz-legal" className={getLinkClasses("/panel/matriz-legal")}>
                 <svg className={getIconClasses("/panel/matriz-legal")} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -274,15 +282,18 @@ export default function DashboardLayout({
                 </a>
               )}
 
-              {/* Administrar asientos si es corporativo */}
-              {user?.tipo_usuario === "CORPORATIVO" && !user?.is_superuser && !user?.is_staff && (
-                <a href="/panel/consultora" className={getLinkClasses("/panel/consultora")}>
-                  <svg className={getIconClasses("/panel/consultora")} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                  </svg>
-                  <span>Administrar Asientos</span>
-                </a>
-              )}
+              {/* Administrar asientos si es titular corporativo / multi-asiento (4 u 8 asientos) */}
+              {(user?.tipo_usuario === "CORPORATIVO" || (user?.suscripcion_activa?.asientos ?? 1) > 1) &&
+                !user?.cuenta_padre &&
+                !user?.is_superuser &&
+                !user?.is_staff && (
+                  <a href="/panel/consultora" className={getLinkClasses("/panel/consultora")}>
+                    <svg className={getIconClasses("/panel/consultora")} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                    </svg>
+                    <span>Administrar Asientos ({user?.suscripcion_activa?.asientos || 4})</span>
+                  </a>
+                )}
             </div>
           </nav>
         </div>
@@ -357,7 +368,7 @@ export default function DashboardLayout({
                 ? "Acceso Total"
                 : user?.is_staff
                 ? "Administrador"
-                : user?.suscripcion_activa?.plan_nombre || "Plan Básico"}
+                : user?.suscripcion_activa?.plan_nombre || "Plan Gratis"}
             </span>
           </div>
         </header>
@@ -383,6 +394,7 @@ export default function DashboardLayout({
               </a>
             </div>
           )}
+          <FundadorYModoPlanUI user={user} pathname={pathname} />
           {children}
         </main>
       </div>

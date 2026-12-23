@@ -118,7 +118,7 @@ const PLANES_OFICIALES_FALLBACK: PlanInfo[] = [
     nombre: "Plan Fundador",
     descripcion_corta:
       "Oferta exclusiva primeros 3 meses: 100 descargas semanales + acceso Demo Beta a módulos SST con voz directa en mejoras.",
-    precio: "10000.00",
+    precio: "9990.00",
     periodo_descargas: "SEMANAL",
     limite_semanal: 100,
     modo_sst: "DEMO_FUNDADOR",
@@ -942,7 +942,7 @@ export default function PlanesView() {
                     : precioVal === 0
                     ? "Usar Plan Gratis"
                     : esFundador
-                    ? "Contratar Plan Fundador ($10.000)"
+                    ? `Contratar Plan Fundador (${formatPrecio(plan.precio)})`
                     : `Contratar ${plan.nombre}`}
                 </button>
               </div>

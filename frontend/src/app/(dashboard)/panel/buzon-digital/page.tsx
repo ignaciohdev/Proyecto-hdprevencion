@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { authFetch, getApiUrl } from "../../../utils/api";
+import { useAuth } from "../../../hooks/useAuth";
 
 interface SugerenciaLaboral {
   id: number;
@@ -91,6 +92,11 @@ function formatDate(dateStr: string | null | undefined): string {
 }
 
 export default function BuzonDigitalPage() {
+  const { user } = useAuth();
+  const adjuntosBloqueadosDemo =
+    !user?.is_superuser &&
+    !user?.is_staff &&
+    (user?.suscripcion_activa?.limites?.max_pdfs_contratistas ?? 0) === 0;
   const [tab, setTab] = useState<"sugerencias" | "karin">("karin");
 
   // Sugerencias State
@@ -1236,12 +1242,18 @@ export default function BuzonDigitalPage() {
                 <label className="text-xs font-bold text-slate-300 block mb-1">
                   Adjuntar Comprobante Anexo N° 67 (PDF o Imagen):
                 </label>
-                <input
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg"
-                  onChange={(e) => setArchivoAnexo67(e.target.files?.[0] || null)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2 text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-500 cursor-pointer"
-                />
+                {adjuntosBloqueadosDemo ? (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300 leading-relaxed">
+                    ℹ️ En Modo Demo Fundador puedes registrar el folio DIAT/Mutualidad y la constancia de atención psicológica sin cargar adjuntos binarios al servidor (habilitado desde Plan Profesional $15.990/mes).
+                  </div>
+                ) : (
+                  <input
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg"
+                    onChange={(e) => setArchivoAnexo67(e.target.files?.[0] || null)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2 text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-500 cursor-pointer"
+                  />
+                )}
               </div>
 
               <div className="pt-2">

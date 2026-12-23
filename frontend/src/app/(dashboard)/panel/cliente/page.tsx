@@ -118,7 +118,15 @@ interface AlertaPerentoria {
   enlace: string;
 }
 
+interface CarteraStats {
+  total_empresas: number;
+  empresas_activas: number;
+  total_faenas: number;
+  total_trabajadores: number;
+}
+
 interface DashboardData {
+  cartera?: CarteraStats;
   riesgos: RiskStats;
   inspecciones: InspectionStats;
   accidentes: AccidentStats;
@@ -362,9 +370,31 @@ export default function ClientePanel() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       
-      {/* ========================================================================= */}
-      {/* 1. HERO CABECERA: VELOCÍMETRO SST + ESTADO NORMATIVO                     */}
-      {/* ========================================================================= */}
+      {/* ASISTENTE DE PRIMER INGRESO CUANDO EL USUARIO AÚN NO REGISTRA EMPRESAS */}
+      {data.cartera && data.cartera.total_empresas === 0 && (
+        <div className="rounded-3xl bg-gradient-to-r from-orange-600/15 via-slate-900 to-amber-500/10 border border-orange-500/40 p-6 md:p-7 shadow-xl flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-2xl">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider px-3 py-1 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/30">
+              🚀 Asistente de Primer Ingreso SST
+            </span>
+            <h2 className="text-lg md:text-xl font-extrabold text-white">
+              Configura tu primera Empresa, Faena y Nómina en menos de 2 minutos
+            </h2>
+            <p className="text-xs md:text-sm text-slate-300 leading-relaxed">
+              1️⃣ Registra tu <strong>Empresa Cliente</strong> y su mutualidad · 2️⃣ Añade su{" "}
+              <strong>Casa Matriz o Faena</strong> · 3️⃣ Carga su <strong>Nómina de Trabajadores</strong> e
+              imprime los <strong>Carteles QR</strong> para terreno. Con esto habilitarás todos los módulos
+              D.S. N° 44 y Ley Karin.
+            </p>
+          </div>
+          <Link
+            href="/panel/empresas"
+            className="shrink-0 px-5 py-3 rounded-2xl text-xs font-extrabold bg-orange-600 hover:bg-orange-700 text-white shadow-lg shadow-orange-600/25 transition-all"
+          >
+            🏢 Configurar Primera Empresa →
+          </Link>
+        </div>
+      )}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 border border-slate-800 p-6 md:p-8 shadow-2xl">
         <div className="absolute -right-24 -top-24 w-96 h-96 bg-orange-600/15 rounded-full blur-3xl pointer-events-none"></div>
         <div className="absolute right-1/3 -bottom-24 w-80 h-80 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none"></div>
@@ -411,6 +441,14 @@ export default function ClientePanel() {
                 <span className="text-slate-300 font-medium">Contratistas:</span>
                 <span className="font-mono font-bold text-white">{data.contratistas.porcentaje_cumplimiento}% al día</span>
               </div>
+              {data.cartera && data.cartera.total_empresas > 0 && (
+                <Link
+                  href="/panel/empresas"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/30 text-xs text-orange-300 font-bold transition-colors"
+                >
+                  <span>🏢 {data.cartera.total_empresas} Empresas · {data.cartera.total_trabajadores} Trabajadores →</span>
+                </Link>
+              )}
             </div>
           </div>
 

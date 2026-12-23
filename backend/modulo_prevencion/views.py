@@ -34,7 +34,7 @@ from .models import (
     RequisitoLegalBase, MatrizLegal, ItemMatrizLegal,
     MatrizRiesgoMiper, ItemMatrizRiesgo,
     SolicitudDerechoARCO, RegistroConsentimiento,
-    AuditLogEventoSeguridad,
+    AuditLogEventoSeguridad, FeedbackFundador,
     validar_rut_chileno
 )
 from .serializers import (
@@ -55,7 +55,8 @@ from .serializers import (
     EntregaEPPSerializer,
     RequisitoLegalBaseSerializer, MatrizLegalSerializer, ItemMatrizLegalSerializer,
     MatrizRiesgoMiperSerializer, ItemMatrizRiesgoSerializer,
-    SolicitudDerechoARCOSerializer, SolicitudDerechoARCOStatusSerializer
+    SolicitudDerechoARCOSerializer, SolicitudDerechoARCOStatusSerializer,
+    FeedbackFundadorSerializer, AsientoEquipoSerializer
 )
 from .seeder_requisitos import asegurar_requisitos_base
 from .planes_cuotas import (
@@ -534,7 +535,8 @@ class PlanViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         codigos_oficiales = {'basico', 'fundador', 'profesional', 'expert', 'corporativo', 'enterprise'}
         existentes = set(Plan.objects.values_list('codigo', flat=True))
-        if not codigos_oficiales.issubset(existentes):
+        fundador_desactualizado = Plan.objects.filter(codigo='fundador').exclude(precio=9990).exists()
+        if not codigos_oficiales.issubset(existentes) or fundador_desactualizado:
             asegurar_planes_oficiales()
         return Plan.objects.all().order_by('precio', 'id')
 
@@ -2428,6 +2430,15 @@ class DashboardStatsView(APIView):
             })
 
         return Response({
+            "cartera": {
+                "total_empresas": empresas_usuario.count(),
+                "empresas_activas": empresas_usuario.filter(activo=True).count(),
+                "total_faenas": CentroTrabajo.objects.filter(empresa__in=empresas_usuario).count(),
+                "total_trabajadores": Trabajador.objects.filter(
+                    empresa__in=empresas_usuario,
+                    estado=Trabajador.ESTADO_ACTIVO,
+                ).count(),
+            },
             "riesgos": {
                 "total": total_riesgos,
                 "abiertos": abiertos_riesgos,
@@ -4842,6 +4853,338 @@ class EjecutarSolicitudARCOView(APIView):
             )
 
         return Response({"detail": f"Acción ARCO no reconocida: {accion}"}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class FeedbackFundadorViewSet(viewsets.ModelViewSet):
+    """
+    Canal directo de co-diseño y sugerencias exclusivo para suscriptores del Plan Fundador
+    (y administración staff/superuser para seguimiento y respuesta).
+    """
+    queryset = FeedbackFundador.objects.all()
+    serializer_class = FeedbackFundadorSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        user: Any = self.request.user
+        if not user or user.is_anonymous:
+            return FeedbackFundador.objects.none()
+        if user.is_staff or user.is_superuser:
+            return FeedbackFundador.objects.select_related('usuario').all()
+        return FeedbackFundador.objects.filter(usuario=user)
+
+    def perform_create(self, serializer):
+        user: Any = self.request.user
+        owner = user.cuenta_padre if getattr(user, 'cuenta_padre_id', None) else user
+        sub = obtener_suscripcion_efectiva(owner)
+        es_fundador_activo = bool(
+            user.is_staff
+            or user.is_superuser
+            or (sub and sub.plan and (sub.plan.es_plan_fundador or sub.plan.modo_sst == Plan.MODO_DEMO_FUNDADOR))
+        )
+        if not es_fundador_activo:
+            raise exceptions.PermissionDenied(
+                "El canal directo de recomendaciones de producto está reservado para miembros activos del Plan Fundador."
+            )
+        extra: dict[str, Any] = {'usuario': user}
+        if not (user.is_staff or user.is_superuser):
+            extra['estado'] = FeedbackFundador.ESTADO_RECIBIDO
+            extra['respuesta_equipo'] = ''
+        instancia = serializer.save(**extra)
+        registrar_evento_seguridad(
+            self.request,
+            categoria=AuditLogEventoSeguridad.CATEGORIA_SST,
+            accion='FEEDBACK_FUNDADOR_CREATE',
+            usuario=user,
+            modelo_afectado='FeedbackFundador',
+            recurso_id=instancia.pk,
+            exito=True,
+            metadata={'modulo': instancia.modulo_ruta, 'tipo': instancia.tipo},
+        )
+
+    def perform_update(self, serializer):
+        user: Any = self.request.user
+        if not (user.is_staff or user.is_superuser):
+            # Un usuario fundador solo puede editar el texto de su recomendación mientras esté RECIBIDO
+            if serializer.instance.estado != FeedbackFundador.ESTADO_RECIBIDO:
+                raise exceptions.PermissionDenied(
+                    "Esta recomendación ya está en evaluación por el equipo y no puede modificarse."
+                )
+            serializer.save(
+                estado=serializer.instance.estado,
+                respuesta_equipo=serializer.instance.respuesta_equipo,
+            )
+            return
+        serializer.save()
+
+
+def _validar_titular_multi_asiento(user: Any) -> tuple[Any, Plan, int]:
+    """
+    Verifica que el solicitante sea titular (no cuenta hija) con un plan activo multi-asiento
+    (Plan Corporativo 4 asientos o Plan Enterprise 8 asientos, o superadmin).
+    Retorna `(owner, plan, max_hijos)`.
+    """
+    if getattr(user, 'cuenta_padre_id', None):
+        raise exceptions.PermissionDenied(
+            "Solo la cuenta titular de la suscripción puede administrar los asientos del equipo."
+        )
+    sub = obtener_suscripcion_efectiva(user)
+    plan = sub.plan if sub else None
+    if not plan or (plan.asientos <= 1 and not user.is_superuser):
+        raise exceptions.PermissionDenied(
+            "Tu plan actual es individual (1 asiento). Sube al Plan Corporativo (4 asientos) o Plan Enterprise (8 asientos) para habilitar cuentas de equipo."
+        )
+    asientos_totales = plan.asientos if plan and plan.asientos > 1 else 4
+    max_hijos = max(0, asientos_totales - 1)
+    return user, plan, max_hijos
+
+
+class GestionAsientosEquipoView(APIView):
+    """
+    Portal real de administración de asientos corporativos (4 asientos en Corporativo $79.990
+    y 8 asientos en Enterprise $149.990).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        user: Any = request.user
+        if getattr(user, 'cuenta_padre_id', None):
+            return Response(
+                {"error": "Solo la cuenta titular puede administrar los asientos de la organización."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        sub = obtener_suscripcion_efectiva(user)
+        plan = sub.plan if sub else None
+        asientos_totales = plan.asientos if plan else 1
+        habilitado = bool(asientos_totales > 1 or user.is_superuser)
+        max_hijos = max(0, asientos_totales - 1) if asientos_totales > 1 else (3 if user.is_superuser else 0)
+
+        hijos_qs = user.cuentas_hijas.all().order_by('id')
+        hijos_total = hijos_qs.count()
+        hijos_activos = hijos_qs.filter(is_active=True).count()
+        usuarios_grupo = [user] + list(hijos_qs)
+        estado_desc = obtener_estado_descargas(user)
+        now = timezone.now()
+
+        return Response({
+            "habilitado": habilitado,
+            "resumen": {
+                "titular_username": user.username,
+                "titular_email": user.email,
+                "plan_nombre": plan.nombre if plan else "Plan Gratis",
+                "plan_codigo": plan.codigo if plan else "basico",
+                "asientos_totales": max(1, max_hijos + 1),
+                "max_asientos_equipo": max_hijos,
+                "asientos_ocupados_total": 1 + hijos_total,
+                "asientos_equipo_creados": hijos_total,
+                "asientos_equipo_activos": hijos_activos,
+                "asientos_disponibles": max(0, max_hijos - hijos_total),
+                "limite_descargas": estado_desc['limite_periodo'],
+                "descargas_utilizadas": estado_desc['descargas_utilizadas'],
+                "periodo_descargas": estado_desc['periodo'],
+                "descargas_ilimitadas": estado_desc['ilimitado'],
+                "documentos_equipo": DocumentoUsuario.objects.filter(usuario__in=usuarios_grupo).count(),
+                "empresas_equipo": Empresa.objects.filter(prevencionista__in=usuarios_grupo).count(),
+                "accidentes_trabajo_anio": InvestigacionAccidente.objects.filter(
+                    usuario__in=usuarios_grupo,
+                    tipo_evento=InvestigacionAccidente.TIPO_TRABAJO,
+                    fecha_hora_evento__year=now.year,
+                ).count(),
+            },
+            "asientos": AsientoEquipoSerializer(hijos_qs, many=True).data,
+        })
+
+    def post(self, request):
+        owner, plan, max_hijos = _validar_titular_multi_asiento(request.user)
+
+        actuales = owner.cuentas_hijas.count()
+        if actuales >= max_hijos:
+            sugerencia_upgrade = (
+                " Actualiza al Plan Enterprise (8 asientos ilimitados) para ampliar tu equipo."
+                if (plan and plan.asientos < 8)
+                else ""
+            )
+            return Response(
+                {
+                    "error": (
+                        f"Has ocupado el máximo de {plan.asientos if plan else max_hijos + 1} asientos "
+                        f"(1 titular + {max_hijos} miembros) incluido en tu {plan.nombre if plan else 'plan'}."
+                        f"{sugerencia_upgrade}"
+                    ),
+                    "code": "SEAT_LIMIT_REACHED",
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        username = str(request.data.get('username') or '').strip()
+        email = str(request.data.get('email') or '').strip().lower()
+        password = str(request.data.get('password') or '')
+        first_name = str(request.data.get('first_name') or '').strip()[:150]
+        cargo_rol = str(request.data.get('cargo_rol') or request.data.get('last_name') or '').strip()[:150]
+
+        if not username or not email or not password:
+            return Response(
+                {"error": "Debes indicar nombre de usuario, correo electrónico y contraseña inicial para habilitar el asiento."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if Usuario.objects.filter(username__iexact=username).exists():
+            return Response(
+                {"error": f"El nombre de usuario '{username}' ya está en uso en la plataforma."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if Usuario.objects.filter(email__iexact=email).exists():
+            return Response(
+                {"error": f"Ya existe una cuenta registrada con el correo '{email}'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        candidato = Usuario(
+            username=username,
+            email=email,
+            first_name=first_name,
+            last_name=cargo_rol,
+            tipo_usuario=Usuario.TIPO_INDIVIDUAL,
+        )
+        try:
+            validate_password(password, user=candidato)
+        except DjangoValidationError as exc:
+            return Response(
+                {"error": " ".join(exc.messages), "password": list(exc.messages)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            if owner.tipo_usuario != Usuario.TIPO_CORPORATIVO:
+                owner.tipo_usuario = Usuario.TIPO_CORPORATIVO
+                owner.save(update_fields=['tipo_usuario'])
+
+            candidato.cuenta_padre = owner
+            candidato.is_active = True
+            candidato.set_password(password)
+            candidato.save()
+
+            ContadorDescargas.objects.get_or_create(
+                usuario=candidato,
+                defaults={'descargas_semanales': 0, 'fecha_ultima_descarga': None},
+            )
+
+        registrar_evento_seguridad(
+            request,
+            categoria=AuditLogEventoSeguridad.CATEGORIA_SEGURIDAD,
+            accion='ASIENTO_EQUIPO_CREATE',
+            usuario=owner,
+            modelo_afectado='Usuario',
+            recurso_id=candidato.pk,
+            exito=True,
+            metadata={'asiento_username': candidato.username, 'plan': plan.codigo if plan else 'admin'},
+        )
+
+        return Response(
+            {
+                "message": f"Asiento habilitado correctamente para {candidato.username}.",
+                "asiento": AsientoEquipoSerializer(candidato).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class GestionAsientoDetalleView(APIView):
+    """
+    Permite al titular corporativo pausar/reactivar (`is_active`), actualizar nombre/rol,
+    restablecer contraseña o liberar (`DELETE`) un asiento hijo de su organización.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def _obtener_asiento_propio(self, owner: Any, asiento_id: int) -> Any:
+        return get_object_or_404(Usuario, pk=asiento_id, cuenta_padre=owner)
+
+    def patch(self, request, asiento_id: int):
+        owner, _, _ = _validar_titular_multi_asiento(request.user)
+        asiento = self._obtener_asiento_propio(owner, asiento_id)
+
+        campos_update: list[str] = []
+        if 'is_active' in request.data:
+            asiento.is_active = bool(request.data.get('is_active'))
+            campos_update.append('is_active')
+
+        if 'first_name' in request.data:
+            asiento.first_name = str(request.data.get('first_name') or '').strip()[:150]
+            campos_update.append('first_name')
+
+        if 'cargo_rol' in request.data or 'last_name' in request.data:
+            val_rol = request.data.get('cargo_rol') if 'cargo_rol' in request.data else request.data.get('last_name')
+            asiento.last_name = str(val_rol or '').strip()[:150]
+            campos_update.append('last_name')
+
+        nueva_password = str(request.data.get('password') or '').strip()
+        if nueva_password:
+            try:
+                validate_password(nueva_password, user=asiento)
+            except DjangoValidationError as exc:
+                return Response(
+                    {"error": " ".join(exc.messages), "password": list(exc.messages)},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            asiento.set_password(nueva_password)
+            campos_update.append('password')
+
+        if campos_update:
+            # Usamos update_fields directos para no re-ejecutar validaciones innecesarias si solo cambia estado
+            Usuario.objects.filter(pk=asiento.pk).update(
+                **{campo: getattr(asiento, campo) for campo in campos_update}
+            )
+            asiento.refresh_from_db()
+
+        registrar_evento_seguridad(
+            request,
+            categoria=AuditLogEventoSeguridad.CATEGORIA_SEGURIDAD,
+            accion='ASIENTO_EQUIPO_UPDATE',
+            usuario=owner,
+            modelo_afectado='Usuario',
+            recurso_id=asiento.pk,
+            exito=True,
+            metadata={'campos': campos_update, 'is_active': asiento.is_active},
+        )
+        return Response({
+            "message": f"Asiento de {asiento.username} actualizado.",
+            "asiento": AsientoEquipoSerializer(asiento).data,
+        })
+
+    def delete(self, request, asiento_id: int):
+        owner, _, _ = _validar_titular_multi_asiento(request.user)
+        asiento = self._obtener_asiento_propio(owner, asiento_id)
+
+        with transaction.atomic():
+            Usuario.objects.filter(pk=asiento.pk).update(cuenta_padre=None)
+            # Asignar Plan Gratis individual para que pierda acceso a la cartera corporativa sin romper FK históricas
+            if not Suscripcion.objects.filter(usuario=asiento, estado=Suscripcion.ESTADO_ACTIVA).exists():
+                asegurar_planes_oficiales()
+                plan_basico = Plan.objects.filter(codigo='basico').first()
+                if plan_basico:
+                    Suscripcion.objects.create(
+                        usuario=asiento,
+                        plan=plan_basico,
+                        estado=Suscripcion.ESTADO_ACTIVA,
+                        fecha_inicio=timezone.now(),
+                        fecha_vencimiento=None,
+                    )
+
+        registrar_evento_seguridad(
+            request,
+            categoria=AuditLogEventoSeguridad.CATEGORIA_SEGURIDAD,
+            accion='ASIENTO_EQUIPO_REVOKE',
+            usuario=owner,
+            modelo_afectado='Usuario',
+            recurso_id=asiento.pk,
+            exito=True,
+            metadata={'revocado_username': asiento.username},
+        )
+        return Response(
+            {"message": f"El asiento de {asiento.username} fue desvinculado y el cupo quedó disponible para tu equipo."},
+            status=status.HTTP_200_OK,
+        )
+
 
 
 

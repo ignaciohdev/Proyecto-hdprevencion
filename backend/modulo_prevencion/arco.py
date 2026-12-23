@@ -40,6 +40,7 @@ from .models import (
     DocumentoUsuario,
     Empresa,
     EntregaEPP,
+    FeedbackFundador,
     Inspeccion,
     InvestigacionAccidente,
     MensajeContacto,
@@ -134,6 +135,19 @@ MAPA_DATOS_PERSONALES: dict[str, dict[str, Any]] = {
         'es_sensible': False,
         'campos_rectificables': ('nombre', 'email'),
         'columnas': ('id', 'usuario', 'nombre', 'email', 'asunto', 'mensaje', 'leido', 'fecha_creacion'),
+    },
+    'FeedbackFundador': {
+        'modelo': FeedbackFundador,
+        'tabla': 'modulo_prevencion_feedbackfundador',
+        'categoria_titular': 'Usuario / Miembro Plan Fundador',
+        'causa_licitud': 'Art. 12 y Art. 13 letra b) Ley N° 21.719 (envío voluntario de recomendaciones de producto en programa Beta Fundador)',
+        'plazo_conservacion': 'Vigencia de la cuenta o hasta solicitud de supresión del titular (máx. 24 meses)',
+        'es_sensible': False,
+        'campos_rectificables': ('mensaje',),
+        'columnas': (
+            'id', 'usuario', 'modulo_ruta', 'tipo', 'prioridad_percibida',
+            'mensaje', 'estado', 'respuesta_equipo', 'fecha_creacion',
+        ),
     },
     'Empresa': {
         'modelo': Empresa,
@@ -783,6 +797,19 @@ def _exportar_datos_cuenta(usuario: Usuario, identidad: dict[str, Any]) -> dict[
                 'fecha_creacion': _formatear_valor(m.fecha_creacion),
             }
             for m in contactos_qs
+        ],
+        'feedbacks_fundador': [
+            {
+                'id': fb.id,
+                'modulo_ruta': fb.modulo_ruta,
+                'tipo': fb.tipo,
+                'prioridad_percibida': fb.prioridad_percibida,
+                'mensaje': fb.mensaje,
+                'estado': fb.estado,
+                'respuesta_equipo': fb.respuesta_equipo,
+                'fecha_creacion': _formatear_valor(fb.fecha_creacion),
+            }
+            for fb in FeedbackFundador.objects.filter(usuario=usuario)
         ],
         'solicitudes_capacitacion': [
             {
@@ -1500,6 +1527,11 @@ def ejecutar_supresion_titular(
             mc.mensaje = '[MENSAJE SUPRIMIDO POR SOLICITUD DE SUPRESIÓN ARCO-POL]'
             mc.save(update_fields=['nombre', 'email', 'mensaje'])
             suprimidos['MensajeContacto'] = suprimidos.get('MensajeContacto', 0) + 1
+
+        if usuario_objetivo:
+            fb_borrados, _ = FeedbackFundador.objects.filter(usuario=usuario_objetivo).delete()
+            if fb_borrados:
+                suprimidos['FeedbackFundador'] = suprimidos.get('FeedbackFundador', 0) + fb_borrados
 
     # 4. Registros por RUT: Capacitaciones, Trabajador, Accidentes (rut_hmac), DenunciaLeyKarin (rut_hmac)
     if rut_norm:

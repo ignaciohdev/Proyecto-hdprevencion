@@ -23,7 +23,7 @@ from .models import (
     RequisitoLegalBase, MatrizLegal, ItemMatrizLegal,
     MatrizRiesgoMiper, ItemMatrizRiesgo,
     RegistroConsentimiento, SolicitudDerechoARCO, RegistroBrechaSeguridad,
-    AuditLogEventoSeguridad
+    AuditLogEventoSeguridad, FeedbackFundador
 )
 
 @admin.register(Usuario)
@@ -902,6 +902,17 @@ class MFAAdminSite(admin.AdminSite):
                     metadata={'flow': 'django_admin_login', 'mfa': True},
                 )
         return response
+
+
+@admin.register(FeedbackFundador)
+class FeedbackFundadorAdmin(admin.ModelAdmin):
+    list_display = (
+        'id', 'usuario', 'tipo', 'prioridad_percibida',
+        'modulo_ruta', 'estado', 'fecha_creacion'
+    )
+    list_filter = ('estado', 'tipo', 'prioridad_percibida')
+    search_fields = ('usuario__username', 'usuario__email', 'modulo_ruta', 'mensaje')
+    readonly_fields = ('fecha_creacion',)
 
 
 def configurar_admin_mfa() -> None:

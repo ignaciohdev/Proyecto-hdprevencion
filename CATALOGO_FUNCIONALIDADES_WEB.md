@@ -384,14 +384,14 @@ Para salir al mercado de inmediato con riesgo financiero cero y financiar la inf
 
 ```mermaid
 flowchart LR
-    M1["Mes 1: Lanzamiento Biblioteca\n+5.000 Docs + Plan Gratis ($0)\n+ Plan Fundador ($10.000)"] --> M2["Meses 1 a 3: Ventana Fundador\nDemo SST con Topes + Feedback\n(Costo $0 en fotos/PDFs)"]
+    M1["Mes 1: Lanzamiento Biblioteca\n+5.000 Docs + Plan Gratis ($0)\n+ Plan Fundador ($9.990)"] --> M2["Meses 1 a 3: Ventana Fundador\nDemo SST con Topes + Feedback\n(Costo $0 en fotos/PDFs)"]
     M2 --> M3["Mes 2-3+: Escala Completa\nFinanciamiento R2/S3 + SMTP + BD\nPlanes $15.990 a $149.990"]
 ```
 
 1. **Ola 1 — Mes 1 (Tracción y Caja Inmediata con +5.000 Documentos + Plan Fundador):**
    - **Gancho principal de adquisición:** Biblioteca clasificada de **más de 5.000 documentos, matrices, procedimientos y formatos SST chilenos** listos para descargar en `.docx`, `.xlsx` y `.pdf`.
    - **Plan Gratis (`\$0`):** Permite explorar el buscador público de +5.000 documentos, descargar **10 documentos al mes** y entrar al Panel SST en **Modo Vitrina Bloqueada** (el usuario ve todas las pantallas del software para conocer su valor, pero con candado comercial invitando a subir de plan).
-   - **Plan Fundador (`\$10.000 CLP / mes` — Disponible SOLO durante los primeros 3 meses):**
+   - **Plan Fundador (`\$9.990 CLP / mes` — Disponible SOLO durante los primeros 3 meses):**
      - Entrega **100 descargas semanales** (~400/mes) de archivos limpios.
      - Otorga acceso exclusivo al **Modo Demo Beta de todos los módulos SST** con límites cuantitativos por módulo, **sin subida de fotos ni PDFs pesados** (manteniendo en `\$0` el costo de almacenamiento de usuarios durante el Mes 1) y con un **botón integrado de Recomendaciones y Feedback de Fundador** en cada módulo para co-diseñar mejoras reales.
 2. **Ola 2 — Mes 2 y Mes 3 en adelante (Infraestructura Financiada y Despliegue Operativo Total):**
@@ -404,7 +404,7 @@ flowchart LR
 
 Regla comercial estricta: **ningún plan intermedio tiene recursos ilimitados**; cada escalón amplía capacidad operativa real y protege los costos de servidor, reservando el acceso **100% Ilimitado** exclusivamente para el **Plan Enterprise (`\$149.990`)**. Todos estos topes se almacenan en base de datos (`Plan.limites`) para poder ajustarlos desde Django Admin sin tocar código (`-1` = Ilimitado).
 
-| Funcionalidad / Recurso | 1. Gratis (**\$0**) | 2. Fundador (**\$10.000/mes**) *(Solo 3 meses · Demo)* | 3. Profesional (**\$15.990/mes**) | 4. Expert (**\$29.990/mes**) | 5. Corporativo (**\$79.990/mes**) | 6. Enterprise (**\$149.990/mes**) |
+| Funcionalidad / Recurso | 1. Gratis (**\$0**) | 2. Fundador (**\$9.990/mes**) *(Solo 3 meses · Demo)* | 3. Profesional (**\$15.990/mes**) | 4. Expert (**\$29.990/mes**) | 5. Corporativo (**\$79.990/mes**) | 6. Enterprise (**\$149.990/mes**) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Asientos totales** | **1** | **1** | **1** | **1** | **4 asientos** *(1 titular + 3)* | **8 asientos** *(1 titular + 7)* |
 | **Portal Administrar Asientos** (`/panel/consultora`) | ❌ | ❌ | ❌ | ❌ | ✅ Habilitado | ✅ Habilitado |
@@ -473,13 +473,13 @@ Este plan unifica **todas las reparaciones técnicas detectadas en el reescaneo*
 - [x] **2.3. Importador Masivo de los +5.000 Documentos (`python manage.py importar_documentos <carpeta>`):**
   - Comando CLI ([`importar_documentos.py`](file:///c:/Users/Ignacio/Documents/Proyectos/Proyecto-hdprevencion/backend/modulo_prevencion/management/commands/importar_documentos.py)) para recorrer recursivamente las carpetas de documentos del equipo, inferir formato/rubro/categoría e indexarlos masivamente sin subirlos uno por uno (preparado para servir desde disco local o desde **Cloudflare R2 gratuito de 10 GB**).
 
-### FASE 3: Onboarding Maestro (`/panel/empresas`), Vitrina Gratis, Demo + Feedback Fundador y Portal de Asientos
-- [ ] **3.1. Crear Módulo Maestro `/panel/empresas` (Empresas, Faenas y Trabajadores):**
+### FASE 3: Onboarding Maestro (`/panel/empresas`), Vitrina Gratis, Demo + Feedback Fundador y Portal de Asientos — ✅ COMPLETADA
+- [x] **3.1. Crear Módulo Maestro `/panel/empresas` (Empresas, Faenas y Trabajadores):**
   - Construir en React el CRUD completo conectado a `/api/empresas/`, `/api/centros-trabajo/` y `/api/trabajadores/` con validación de RUT Módulo 11, acceso centralizado a los carteles QR de cada empresa, barra de uso de cuotas del plan y asistente de primer ingreso en [`cliente/page.tsx`](file:///c:/Users/Ignacio/Documents/Proyectos/Proyecto-hdprevencion/frontend/src/app/(dashboard)/panel/cliente/page.tsx).
-- [ ] **3.2. Activar Modo Vitrina Bloqueada (Plan Gratis) y Modo Demo + Feedback (Plan Fundador):**
-  - En [`(dashboard)/layout.tsx`](file:///c:/Users/Ignacio/Documents/Proyectos/Proyecto-hdprevencion/frontend/src/app/(dashboard)/layout.tsx), mostrar a usuarios del Plan Gratis todas las secciones con un banner/candado interactivo hacia el Plan Fundador (`\$10.000`).
+- [x] **3.2. Activar Modo Vitrina Bloqueada (Plan Gratis) y Modo Demo + Feedback (Plan Fundador):**
+  - En [`(dashboard)/layout.tsx`](file:///c:/Users/Ignacio/Documents/Proyectos/Proyecto-hdprevencion/frontend/src/app/(dashboard)/layout.tsx), mostrar a usuarios del Plan Gratis todas las secciones con un banner/candado interactivo hacia el Plan Fundador (`\$9.990`).
   - Crear modelo/API `FeedbackFundador` y botón flotante **"💡 Feedback Fundador: Sugerir cambio en este módulo"** para usuarios del Plan Fundador, agregando cintillo *"VERSIÓN DEMO FUNDADOR"* en vistas de impresión y aviso informativo en campos de carga de fotos/PDFs.
-- [ ] **3.3. Conectar el Portal Real de Administración de Asientos (4 y 8 Asientos) en [`consultora/page.tsx`](file:///c:/Users/Ignacio/Documents/Proyectos/Proyecto-hdprevencion/frontend/src/app/(dashboard)/panel/consultora/page.tsx):**
+- [x] **3.3. Conectar el Portal Real de Administración de Asientos (4 y 8 Asientos) en [`consultora/page.tsx`](file:///c:/Users/Ignacio/Documents/Proyectos/Proyecto-hdprevencion/frontend/src/app/(dashboard)/panel/consultora/page.tsx):**
   - Cambiar la validación fija de 4 cuentas hijas en [`models.py:187`](file:///c:/Users/Ignacio/Documents/Proyectos/Proyecto-hdprevencion/backend/modulo_prevencion/models.py#L187) para que lea dinámicamente `plan.asientos - 1` (**4 asientos** en Corporativo `\$79.990` = 1 titular + 3 usuarios de equipo; **8 asientos** en Enterprise `\$149.990` = 1 titular + 7 usuarios de equipo).
   - Crear endpoints `GET / POST / PATCH / DELETE /api/usuarios/asientos/` y reemplazar los datos mock de `/panel/consultora` por el panel real donde el titular habilita, pausa o revoca las cuentas que ocupan sus asientos.
 

@@ -47,6 +47,7 @@ const RUTAS_DATOS_PERSONALES = [
   "/api/items-matriz-riesgo",
   "/api/privacidad",
   "/api/pagos",
+  "/api/feedback-fundador",
   "/api/dashboard",
   "/api/publico",
 ];

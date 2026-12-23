@@ -4078,6 +4078,97 @@ class AuditLogEventoSeguridad(ImmutableAppendOnlyMixin):
         return f"[{self.categoria}:{self.accion}] {self.actor_identificador} ({'OK' if self.exito else 'FAIL'})"
 
 
+class FeedbackFundador(models.Model):
+    """
+    Canal directo de co-diseño y recomendaciones enviado por suscriptores del Plan Fundador
+    durante el período de lanzamiento Beta de los módulos SST.
+    """
+    TIPO_MEJORA_UX = 'MEJORA_UX'
+    TIPO_NUEVA_FUNCION = 'NUEVA_FUNCION'
+    TIPO_AJUSTE_FORMATO = 'AJUSTE_FORMATO'
+    TIPO_BUG_DETALLE = 'BUG_DETALLE'
+    TIPO_CHOICES = [
+        (TIPO_MEJORA_UX, 'Mejora de Interfaz / Usabilidad'),
+        (TIPO_NUEVA_FUNCION, 'Nueva Funcionalidad Normativa'),
+        (TIPO_AJUSTE_FORMATO, 'Ajuste en Formato / Reporte'),
+        (TIPO_BUG_DETALLE, 'Detalle Técnico / Corrección'),
+    ]
+
+    PRIORIDAD_BAJA = 'BAJA'
+    PRIORIDAD_MEDIA = 'MEDIA'
+    PRIORIDAD_ALTA = 'ALTA'
+    PRIORIDAD_CHOICES = [
+        (PRIORIDAD_BAJA, 'Baja'),
+        (PRIORIDAD_MEDIA, 'Media'),
+        (PRIORIDAD_ALTA, 'Alta para mi operación'),
+    ]
+
+    ESTADO_RECIBIDO = 'RECIBIDO'
+    ESTADO_EN_EVALUACION = 'EN_EVALUACION'
+    ESTADO_PLANIFICADO = 'PLANIFICADO'
+    ESTADO_IMPLEMENTADO = 'IMPLEMENTADO'
+    ESTADO_CHOICES = [
+        (ESTADO_RECIBIDO, 'Recibido'),
+        (ESTADO_EN_EVALUACION, 'En Evaluación'),
+        (ESTADO_PLANIFICADO, 'Planificado en Hoja de Ruta'),
+        (ESTADO_IMPLEMENTADO, 'Implementado'),
+    ]
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='feedbacks_fundador',
+        verbose_name="Miembro Fundador"
+    )
+    modulo_ruta = models.CharField(
+        max_length=150,
+        default='/panel',
+        db_index=True,
+        verbose_name="Módulo o Ruta del Panel"
+    )
+    tipo = models.CharField(
+        max_length=30,
+        choices=TIPO_CHOICES,
+        default=TIPO_MEJORA_UX,
+        verbose_name="Categoría de Recomendación"
+    )
+    prioridad_percibida = models.CharField(
+        max_length=20,
+        choices=PRIORIDAD_CHOICES,
+        default=PRIORIDAD_MEDIA,
+        verbose_name="Prioridad para el Usuario"
+    )
+    mensaje = models.TextField(
+        verbose_name="Detalle de la Recomendación o Cambio Sugerido"
+    )
+    estado = models.CharField(
+        max_length=20,
+        choices=ESTADO_CHOICES,
+        default=ESTADO_RECIBIDO,
+        db_index=True,
+        verbose_name="Estado de Revisión"
+    )
+    respuesta_equipo = models.TextField(
+        blank=True,
+        default='',
+        verbose_name="Respuesta del Equipo de Producto"
+    )
+    fecha_creacion = models.DateTimeField(
+        auto_now_add=True,
+        db_index=True,
+        verbose_name="Fecha de Envío"
+    )
+
+    class Meta:
+        verbose_name = "Feedback de Miembro Fundador"
+        verbose_name_plural = "Feedbacks de Miembros Fundadores"
+        ordering = ['-fecha_creacion']
+
+    def __str__(self) -> str:
+        return f"[{self.get_tipo_display()}] {self.usuario.username} ({self.modulo_ruta})"
+
+
+
 
 
 
